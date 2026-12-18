@@ -35,7 +35,7 @@ const DRAFT = [0.04, 0.12, 0.2, 0.3, 0.38, 0.5, 0.6, 0.7];
 const NT = PUMPS.length;
 const JUNK_NAME = { tire: 'an old tyre', boot: 'a boot', can: 'a soda can', bike: 'a bicycle', cart: 'a shopping cart', chair: 'a patio chair', cone: 'a traffic cone', tv: 'a television', duck: 'a rubber duck', anchor: 'an anchor' };
 const JUNK_PAY = [[0, 2], [0.5, 10], [1, 40], [2, 180], [3, 450], [5, 1500], [8, 3000], [12, 5000], [20, 8000], [35, 12000]];
-const UP_ICON = { shoes: 'shoe', phone: 'phone', waders: 'waders', headlamp: 'lamp', crew1: 'crew', crew2: 'crew', crew3: 'crew', crew4: 'crew', boots: 'shoe', bunk: 'crew', relay: 'crew', stand: 'market', tune: 'hose', shack: 'gift', ads: 'market', hose1: 'hose', hose2: 'hose', hose3: 'hose', boost1: 'boost', boost2: 'boost', boost3: 'boost', crawler: 'crawler', autodeploy: 'drop', market1: 'market', market2: 'market', market3: 'market', market4: 'market', bottle1: 'bottle', bottle2: 'bottle', bottle3: 'bottle', deck: 'deck', gift: 'gift', museum: 'museum' };
+const UP_ICON = { shoes: 'shoe', phone: 'phone', waders: 'waders', headlamp: 'lamp', crew1: 'crew', crew2: 'crew', crew3: 'crew', crew4: 'crew', boots: 'shoe', bunk: 'crew', relay: 'crew', stand: 'market', tune: 'hose', shack: 'gift', ads: 'market', qboots: 'shoe', qbike: 'shoe', tcleats: 'shoe', tsled: 'shoe', qforeman: 'crew', qbunk: 'crew', tguides: 'crew', tbunk: 'crew', qfilter: 'hose', qcomp: 'boost', theat: 'hose', tcomp: 'boost', qgift: 'gift', tgift: 'gift', qmarket1: 'market', qmarket2: 'market', qmarket3: 'market', tmarket1: 'market', tmarket2: 'market', tmarket3: 'market', qbottle: 'bottle', tbottle: 'bottle', qtours: 'deck', qcafe: 'gift', tcocoa: 'gift', tlodge: 'museum', crew5: 'crew', crew6: 'crew', boost4: 'boost', boost5: 'boost', hose4: 'hose', hose5: 'hose', hose1: 'hose', hose2: 'hose', hose3: 'hose', boost1: 'boost', boost2: 'boost', boost3: 'boost', crawler: 'crawler', autodeploy: 'drop', market1: 'market', market2: 'market', market3: 'market', market4: 'market', bottle1: 'bottle', bottle2: 'bottle', bottle3: 'bottle', deck: 'deck', gift: 'gift', museum: 'museum' };
 const HELD_POS = { mug: [0.25, -0.25, -0.5], pan: [0.3, -0.28, -0.55], bucket: [0.3, -0.2, -0.55], yoke: [0, -0.1, -0.62], barrel: [0, 0.06, -0.48], tank: [0.24, -0.12, -0.5], pump: [0.24, -0.2, -0.55], cap: [0.26, -0.18, -0.55] };
 
 export function newState(ngPlus = 0) {
@@ -1092,7 +1092,7 @@ export class Game {
     return out;
   }
   upgradeItems(cat, out) {
-    const s = this.s;
+    const s = this.s, start = out.length;
     for (const u of UPGRADES) {
       if (u.cat !== cat) continue;
       if (u.at && u.at !== this.site.id) continue;                       // another place's local business
@@ -1101,6 +1101,10 @@ export class Game {
       out.push({ key: 'u:' + u.id, icon: icon(UP_ICON[u.id] || 'market'), name: u.name, desc: u.desc, cost: u.cost,
         state: owned ? 'owned' : ok ? 'buy' : 'locked', req: !owned && !ok ? reqText(u) : '' });
     }
+    // what you can buy first, then what's coming, then what you already have
+    const rank = { buy: 0, locked: 1, owned: 2 };
+    const mine = out.splice(start).sort((a, b) => rank[a.state] - rank[b.state] || a.cost - b.cost);
+    out.push(...mine);
   }
   buy(key) {
     const s = this.s;
