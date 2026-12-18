@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Last Drop</title>
+<meta name="claude:search" content="The Last Drop is a first-person 3D incremental game where you drain an entire lake, starting with a single mug and working up to helpers, pumps, bottling and tourism. Walk the exposed lakebed to find relics, cap springs and uncover what lives at the bottom. Stylised low-poly lake valley with a day-night cycle, water shader and a mail-order catalog shop. Similar to idle and clicker games, lake-draining sims and cozy first-person tycoon games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&family=Zilla+Slab:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:dark;
+  --ink:#0d2327;--panel:rgba(10,30,35,.74);--panel2:rgba(8,24,28,.9);--line:rgba(190,230,220,.16);
+  --text:#eaf4ef;--muted:#a3bdb6;--gold:#ffd35c;--orange:#ff7a2f;--water:#62cbe8;--bad:#ff6b5f;--good:#86e28f;
+  --paper:#f1e9d4;--paper2:#e6dcc2;--pink:#ffb3a1;--deep:#13363b;
+  --slab:'Zilla Slab',Rockwell,'Roboto Slab',Georgia,serif;--ui:'Rubik',system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b1d21;color:var(--text);font:15px/1.45 var(--ui);user-select:none;-webkit-user-select:none}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+button{font:inherit;color:inherit;cursor:pointer}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none}
+.hpanel{background:var(--panel);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#money-box{position:absolute;left:16px;top:14px;padding:8px 14px 9px}
+#money{font:700 28px/1.1 var(--ui);color:var(--gold);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+#income{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+#lake-box{position:absolute;left:50%;top:14px;transform:translateX(-50%);width:min(440px,46vw);padding:8px 14px 9px}
+#lake-box .row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+#lake-name{font:700 17px var(--slab);letter-spacing:.01em}
+#lake-pct{font-weight:600;font-variant-numeric:tabular-nums}
+#lake-bar{height:8px;border-radius:5px;background:rgba(255,255,255,.1);margin:6px 0 5px;overflow:hidden}
+#lake-bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#2b8fb8,var(--water));border-radius:5px;transition:width .4s}
+#lake-box .small{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+#lake-flow.up{color:var(--bad);font-weight:600}
+#goal{position:absolute;right:16px;top:14px;width:min(300px,30vw);padding:9px 14px 11px}
+#goal .label{font:700 12px var(--ui);color:var(--orange);letter-spacing:.02em}
+#goal-text{font-weight:600;font-size:15px;margin-top:1px}
+#goal-hint{font-size:12.5px;color:var(--muted);margin-top:3px}
+#goal.done{animation:pop .5s}
+@keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.05);border-color:var(--good)}100%{transform:scale(1)}}
+#toasts{position:absolute;left:50%;top:104px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;width:min(520px,80vw)}
+.toast{padding:7px 14px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:14px;animation:tin .25s ease-out;text-align:center}
+.toast.good{border-color:rgba(134,226,143,.5)}.toast.bad{border-color:rgba(255,107,95,.6)}.toast.gold{border-color:rgba(255,211,92,.6);color:#fff3cf}
+.toast.out{opacity:0;transform:translateY(-6px);transition:.4s}
+@keyframes tin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+#cross{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 0 0 2px rgba(0,0,0,.25)}
+#cross.hot{width:10px;height:10px;margin:-5px 0 0 -5px;background:var(--gold)}
+#prompt{position:absolute;left:50%;top:calc(50% + 22px);transform:translateX(-50%);padding:5px 12px;border-radius:8px;background:rgba(6,18,22,.72);font-size:14px;white-space:nowrap;text-align:center}
+#prompt:empty{display:none}
+#prompt b{color:var(--gold);font-weight:600}
+#prompt small{display:block;color:var(--muted);font-size:12px}
+#carry{position:absolute;left:16px;bottom:16px;padding:8px 14px 10px;width:240px}
+#carry-name{font-size:13.5px;font-weight:500;display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+#carry-bar{height:7px;border-radius:4px;background:rgba(255,255,255,.1);margin-top:6px;overflow:hidden}
+#carry-bar i{display:block;height:100%;width:0;background:var(--water);transition:width .2s}
+#alerts{position:absolute;left:16px;bottom:84px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.alert{padding:6px 12px;border-radius:9px;background:rgba(70,18,14,.8);border:1px solid rgba(255,107,95,.55);font-size:13.5px}
+.alert.warn{background:rgba(70,52,10,.8);border-color:rgba(255,211,92,.55)}
+#hotbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px;padding:6px;border-radius:14px}
+.slot{position:relative;width:58px;height:58px;border-radius:10px;background:rgba(255,255,255,.06);border:2px solid transparent;display:grid;place-items:center}
+.slot.sel{border-color:var(--orange);background:rgba(255,122,47,.14)}
+.slot svg{width:40px;height:40px}
+.slot .k{position:absolute;left:5px;top:2px;font-size:11px;color:var(--muted)}
+.slot .n{position:absolute;right:5px;bottom:2px;font-size:12px;font-weight:600}
+.slot .fill{position:absolute;left:6px;right:6px;bottom:4px;height:3px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+.slot .fill i{display:block;height:100%;background:var(--water)}
+#slotname{position:absolute;left:50%;bottom:86px;transform:translateX(-50%);font-size:14px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.7);transition:opacity .4s}
+#clock{position:absolute;right:16px;bottom:16px;padding:7px 12px;text-align:right;font-size:13px;color:var(--muted)}
+#clock b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+#msg{position:absolute;left:16px;top:96px;width:min(340px,40vw);padding:10px 14px;animation:tin .3s}
+#msg .who{font:700 14px var(--slab);color:var(--pink)}
+#msg .say{font-size:14px;margin-top:2px}
+#fps{position:absolute;right:16px;bottom:62px;font-size:12px;color:var(--muted)}
+
+/* ---------- screens ---------- */
+.screen{position:fixed;inset:0;display:grid;place-items:center;pointer-events:auto}
+.dim{background:rgba(5,15,18,.55);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 20px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);font-weight:600;font-size:15px;transition:background .15s,transform .1s}
+.btn:hover{background:rgba(255,255,255,.16)}.btn:active{transform:scale(.98)}
+.btn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.btn.primary{background:var(--orange);border-color:var(--orange);color:#1c0d03}
+.btn.primary:hover{background:#ff8f4f}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+#title{align-items:end;justify-items:start;padding:0 0 9vh 7vw;background:linear-gradient(90deg,rgba(6,20,24,.78),rgba(6,20,24,.25) 55%,transparent)}
+#title h1{font:700 clamp(46px,7vw,92px)/.95 var(--slab);margin:0;color:#fff;letter-spacing:-.01em;text-shadow:0 4px 30px rgba(0,0,0,.35)}
+#title h1 span{color:var(--water)}
+#title p.tag{font-size:clamp(16px,1.6vw,19px);color:#d7ebe5;max-width:520px;margin:14px 0 26px}
+#title .menu{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+#title .menu .btn{min-width:230px;justify-content:flex-start}
+#title .foot{margin-top:22px;font-size:12.5px;color:var(--muted);max-width:480px}
+#title .savenote{font-size:12.5px;color:var(--muted);margin-top:2px}
+
+.card{width:min(560px,92vw);background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:26px 28px}
+.card h2{font:700 30px/1.1 var(--slab);margin:0 0 10px}
+.card h3{font:700 18px var(--slab);margin:18px 0 6px}
+.card p{margin:0 0 10px;color:#d9e9e4}
+.card .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
+.keys kbd{font:600 12.5px var(--ui);padding:2px 7px;border-radius:5px;background:rgba(255,255,255,.12);border:1px solid var(--line);white-space:nowrap}
+.set{display:grid;grid-template-columns:150px 1fr 48px;gap:10px;align-items:center;margin:10px 0;font-size:14px}
+.set input[type=range]{width:100%;accent-color:var(--orange)}
+.set select{font:inherit;font-size:16px;background:#183338;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px}
+.set .v{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+textarea.save{width:100%;height:90px;background:#0a1d21;color:var(--text);border:1px solid var(--line);border-radius:8px;font:12px/1.4 ui-monospace,Menlo,monospace;padding:8px;user-select:text;-webkit-user-select:text}
+
+#story .card{text-align:left}
+#story .card p{font-size:18px;line-height:1.55}
+#story .dots{display:flex;gap:6px;margin-top:18px}
+#story .dots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.2)}
+#story .dots i.on{background:var(--orange)}
+
+/* catalog */
+#shop .book{width:min(980px,96vw);height:min(640px,90vh);display:grid;grid-template-columns:200px minmax(0,1fr);background:var(--paper);color:#1d3436;border-radius:14px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+#shop nav{background:var(--deep);color:#e8f1ee;padding:18px 12px;display:flex;flex-direction:column;gap:4px}
+#shop nav .brand{font:700 22px/1.05 var(--slab);padding:0 8px 4px;color:#fff}
+#shop nav .sub{font-size:12px;color:#9fc1ba;padding:0 8px 14px}
+#shop nav button{all:unset;cursor:pointer;padding:10px 12px;border-radius:9px;font-weight:600;font-size:15px;display:flex;justify-content:space-between}
+#shop nav button:hover{background:rgba(255,255,255,.08)}
+#shop nav button.on{background:var(--orange);color:#1c0d03}
+#shop nav button:focus-visible{outline:2px solid var(--gold)}
+#shop nav .wallet{margin-top:auto;padding:10px 8px 0;border-top:1px solid rgba(255,255,255,.12)}
+#shop nav .wallet b{display:block;font:700 22px var(--ui);color:var(--gold);font-variant-numeric:tabular-nums}
+#shop nav .wallet span{font-size:12px;color:#9fc1ba}
+#shop .page{display:flex;flex-direction:column;min-height:0}
+#shop .head{display:flex;justify-content:space-between;align-items:center;padding:16px 22px 10px;border-bottom:2px solid #1d3436}
+#shop .head h2{font:700 28px var(--slab);margin:0}
+#shop .head .x{all:unset;cursor:pointer;width:40px;height:40px;display:grid;place-items:center;border-radius:50%;font-size:22px}
+#shop .head .x:hover{background:rgba(0,0,0,.08)}
+#shop .list{overflow:auto;padding:8px 22px 22px}
+.item{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0;border-bottom:1px dashed rgba(29,52,54,.3)}
+.item .ic{width:56px;height:56px;border-radius:10px;background:var(--paper2);display:grid;place-items:center}
+.item .ic svg{width:42px;height:42px}
+.item h4{margin:0;font:700 17px var(--slab);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.item h4 small{font:500 12.5px var(--ui);color:#5b7270}
+.item p{margin:3px 0 0;font-size:13.5px;color:#3c5556}
+.item .stats{margin-top:4px;font-size:12.5px;color:#215a63;font-weight:600;font-variant-numeric:tabular-nums}
+.buy{min-width:118px;min-height:44px;border-radius:10px;border:2px solid #1d3436;background:#fff8e6;color:#1d3436;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums;padding:6px 12px}
+.buy:hover:not(:disabled){background:var(--orange);border-color:var(--orange);color:#1c0d03}
+.buy:disabled{opacity:.5;cursor:not-allowed}
+.buy.owned{border-style:dashed;background:transparent}
+.item.locked{opacity:.55}
+.item .req{font-size:12.5px;color:#8a4a2a;font-weight:600;margin-top:3px}
+
+/* journal + map */
+#journal .card,#map .card{width:min(980px,96vw);height:min(660px,92vh);display:flex;flex-direction:column;padding:18px 22px}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+.tabs button{all:unset;cursor:pointer;padding:8px 14px;border-radius:999px;font-weight:600;background:rgba(255,255,255,.07)}
+.tabs button.on{background:var(--orange);color:#1c0d03}
+.tabs .sp{flex:1}
+.tabs .x{all:unset;cursor:pointer;width:40px;height:40px;display:grid;place-items:center;border-radius:50%;font-size:22px}
+.jbody{overflow:auto;min-height:0;flex:1}
+.relics{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.relic{padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.relic h4{margin:0 0 4px;font:700 16px var(--slab)}
+.relic p{margin:0;font-size:13px;color:#cfe0db}
+.relic .meta{font-size:12px;color:var(--gold);margin-top:6px}
+.relic.unk{opacity:.55}.relic.unk h4{color:var(--muted)}
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.stat{padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.05)}
+.stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.stat span{font-size:12.5px;color:var(--muted)}
+.plist{width:100%;border-collapse:collapse;font-size:14px}
+.plist td,.plist th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+.plist th{color:var(--muted);font-weight:500;font-size:12.5px}
+#mapcv{flex:1;min-height:0;width:100%;border-radius:10px;background:#0a1a1d}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+
+#discovery{position:fixed;left:50%;top:18%;transform:translateX(-50%);width:min(480px,90vw);padding:18px 22px;border-radius:16px;background:var(--panel2);border:1px solid rgba(255,211,92,.5);box-shadow:0 20px 60px rgba(0,0,0,.4);pointer-events:none;animation:tin .35s}
+#discovery .k{font:700 12px var(--ui);color:var(--gold);letter-spacing:.03em}
+#discovery h3{font:700 26px/1.1 var(--slab);margin:4px 0 8px}
+#discovery p{margin:0;color:#d9e9e4}
+#discovery .r{margin-top:10px;font-weight:600;color:var(--gold)}
+
+#credits{background:radial-gradient(ellipse at center,rgba(5,15,18,.2),rgba(5,15,18,.75))}
+#credits .card{text-align:center;width:min(620px,94vw)}
+#credits h2{font-size:52px}
+#credits .stats-grid{text-align:left;margin:16px 0}
+#credits .row{justify-content:center}
+
+#cine{position:fixed;left:50%;bottom:12vh;transform:translateX(-50%);width:min(640px,92vw);padding:18px 24px;border-radius:14px;background:rgba(6,18,22,.82);border:1px solid var(--line);font-size:18px;line-height:1.5;text-align:center;pointer-events:auto}
+#cine .note{font:600 17px/1.5 var(--slab);color:#f6e7c4;text-align:left;white-space:pre-line}
+#cine .row{display:flex;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 1.2s}
+
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#0b1d21;z-index:50;transition:opacity .6s}
+#loading .in{text-align:center}
+#loading h1{font:700 44px var(--slab);margin:0 0 10px}
+#loading p{color:var(--muted);margin:0}
+#loading .bar{width:220px;height:6px;border-radius:4px;background:rgba(255,255,255,.1);margin:16px auto 0;overflow:hidden}
+#loading .bar i{display:block;height:100%;width:5%;background:var(--water);transition:width .3s}
+#lockhint{position:fixed;left:50%;top:68%;transform:translateX(-50%);padding:8px 16px;border-radius:999px;background:rgba(6,18,22,.8);font-size:14px;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:760px){#goal{display:none}#lake-box{width:60vw}.slot{width:46px;height:46px}.slot svg{width:32px;height:32px}#shop .book{grid-template-columns:1fr}#shop nav{flex-direction:row;flex-wrap:wrap;padding:10px}#shop nav .brand,#shop nav .sub{display:none}#shop nav .wallet{margin:0 0 0 auto;border:0;padding:0}}
+</style>
+</head>
+<body>
+<canvas id="gl" tabindex="0"></canvas>
+
+<div id="loading"><div class="in"><h1>The Last Drop</h1><p id="load-text">Filling the lake…</p><div class="bar"><i id="load-bar"></i></div></div></div>
+
+<div id="hud" hidden>
+  <div id="money-box" class="hpanel"><div id="money">$0.00</div><div id="income">+$0.00/s</div></div>
+  <div id="lake-box" class="hpanel">
+    <div class="row"><span id="lake-name">Hollowmere Lake</span><span id="lake-pct">100% full</span></div>
+    <div id="lake-bar"><i></i></div>
+    <div class="row small"><span id="lake-level">Water level 0.00 m</span><span id="lake-flow">0 L/s</span></div>
+  </div>
+  <div id="goal" class="hpanel"><div class="label">Next up</div><div id="goal-text"></div><div id="goal-hint"></div></div>
+  <div id="toasts"></div>
+  <div id="cross"></div>
+  <div id="prompt"></div>
+  <div id="alerts"></div>
+  <div id="msg" class="hpanel" hidden><div class="who"></div><div class="say"></div></div>
+  <div id="carry" class="hpanel"><div id="carry-name"><span></span><span></span></div><div id="carry-bar"><i></i></div></div>
+  <div id="slotname"></div>
+  <div id="hotbar" class="hpanel"></div>
+  <div id="clock" class="hpanel"></div>
+  <div id="fps" hidden></div>
+</div>
+
+<div id="title" class="screen" hidden>
+  <div>
+    <h1>The Last <span>Drop</span></h1>
+    <p class="tag">Grandpa swore something lived at the bottom of Hollowmere Lake. Nobody believed him. You have his cabin, his notebook and his mug. Time to drain the lake.</p>
+    <div class="menu">
+      <button class="btn primary" id="b-continue" hidden>Continue</button>
+      <button class="btn" id="b-new">New game</button>
+      <button class="btn" id="b-howto">How to play</button>
+      <button class="btn" id="b-settings">Settings</button>
+    </div>
+    <div class="savenote" id="savenote"></div>
+    <div class="foot">Best with a mouse and keyboard. Your progress saves automatically.</div>
+  </div>
+</div>
+
+<div id="story" class="screen dim" hidden>
+  <div class="card"><p id="story-text"></p><div class="dots" id="story-dots"></div><div class="row"><button class="btn primary" id="story-next">Next</button><button class="btn" id="story-skip">Skip</button></div></div>
+</div>
+
+<div id="howto" class="screen dim" hidden>
+  <div class="card">
+    <h2>How to play</h2>
+    <div class="keys">
+      <kbd>W A S D</kbd><span>Walk. Hold <b>Shift</b> to run, <b>Space</b> to jump.</span>
+      <kbd>Mouse</kbd><span>Look around. Click the game first to capture the mouse. If it won't capture, hold the right mouse button to look.</span>
+      <kbd>Left click</kbd><span>Use what you're holding: scoop water, pour it in the trough, place a pump, cap a spring.</span>
+      <kbd>E</kbd><span>Interact: open the catalog, pick things up, pick up a pump.</span>
+      <kbd>1 – 9 / wheel</kbd><span>Choose a hotbar slot. <b>R</b> turns a pump before you place it.</span>
+      <kbd>B</kbd><span>Catalog anywhere (once you buy the phone).</span>
+      <kbd>M · Tab</kbd><span>Map · Journal (discoveries, pumps, stats).</span>
+      <kbd>F</kbd><span>Headlamp (once you buy one).</span>
+      <kbd>Esc</kbd><span>Pause, settings and save.</span>
+    </div>
+    <h3>The plan</h3>
+    <p>Scoop water and pour it into the Co-op trough. Dryburg pays for every litre. Buy bigger containers, hire helpers, then put pumps in the lake. Pumps lose power the deeper the water drops, so upgrade them and add boosters. Walk the exposed lakebed for discoveries: they raise hype, and hype makes souvenir bottles sell for more.</p>
+    <div class="row"><button class="btn primary" data-close>Got it</button></div>
+  </div>
+</div>
+
+<div id="settings" class="screen dim" hidden>
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="set"><label for="s-sens">Mouse sensitivity</label><input type="range" id="s-sens" min="0.2" max="3" step="0.05"><span class="v" id="v-sens"></span></div>
+    <div class="set"><label for="s-fov">Field of view</label><input type="range" id="s-fov" min="55" max="100" step="1"><span class="v" id="v-fov"></span></div>
+    <div class="set"><label for="s-vol">Sound volume</label><input type="range" id="s-vol" min="0" max="1" step="0.05"><span class="v" id="v-vol"></span></div>
+    <div class="set"><label for="s-mus">Music volume</label><input type="range" id="s-mus" min="0" max="1" step="0.05"><span class="v" id="v-mus"></span></div>
+    <div class="set"><label for="s-q">Graphics</label><select id="s-q"><option value="low">Fast</option><option value="mid">Balanced</option><option value="high">Pretty</option></select><span></span></div>
+    <div class="set"><label for="s-inv">Invert mouse Y</label><input type="checkbox" id="s-inv"><span></span></div>
+    <div class="set"><label for="s-fpsc">Show FPS</label><input type="checkbox" id="s-fpsc"><span></span></div>
+    <div class="row"><button class="btn primary" data-close>Done</button></div>
+  </div>
+</div>
+
+<div id="pause" class="screen dim" hidden>
+  <div class="card">
+    <h2>Paused</h2>
+    <p id="pause-sub"></p>
+    <div class="row"><button class="btn primary" id="p-resume">Resume</button><button class="btn" id="p-settings">Settings</button><button class="btn" id="p-howto">How to play</button><button class="btn" id="p-title">Save and quit to title</button></div>
+    <h3>Save file</h3>
+    <p style="font-size:13.5px;color:var(--muted)">Progress saves automatically. To move it to another browser, copy the save text and paste it there.</p>
+    <textarea class="save" id="p-save" spellcheck="false" aria-label="Save text"></textarea>
+    <div class="row"><button class="btn" id="p-copy">Copy save text</button><button class="btn" id="p-load">Load pasted save</button></div>
+  </div>
+</div>
+
+<div id="shop" class="screen dim" hidden>
+  <div class="book">
+    <nav id="shop-nav">
+      <div class="brand">Hollowmere Supply Co.</div>
+      <div class="sub">Mail-order catalog · instant delivery</div>
+      <div class="wallet"><span>Your money</span><b id="shop-money">$0</b></div>
+    </nav>
+    <div class="page">
+      <div class="head"><h2 id="shop-title">Containers</h2><button class="x" id="shop-x" aria-label="Close catalog">✕</button></div>
+      <div class="list" id="shop-list"></div>
+    </div>
+  </div>
+</div>
+
+<div id="journal" class="screen dim" hidden>
+  <div class="card">
+    <div class="tabs"><button data-jt="relics" class="on">Discoveries</button><button data-jt="pumps">Pumps</button><button data-jt="stats">Stats</button><span class="sp"></span><button class="x" data-close aria-label="Close journal">✕</button></div>
+    <div class="jbody" id="jbody"></div>
+  </div>
+</div>
+
+<div id="map" class="screen dim" hidden>
+  <div class="card">
+    <div class="tabs"><b style="font:700 22px var(--slab)">Grandpa's chart of Hollowmere</b><span class="sp"></span><button class="x" data-close aria-label="Close map">✕</button></div>
+    <canvas id="mapcv"></canvas>
+    <div class="legend"><span><i style="background:#ff7a2f"></i>You</span><span><i style="background:#86e28f"></i>Pump working</span><span><i style="background:#ffd35c"></i>Pump weak</span><span><i style="background:#ff6b5f"></i>Pump aground</span><span><i style="background:#fff"></i>Something to find</span><span><i style="background:#62cbe8"></i>Spring</span></div>
+  </div>
+</div>
+
+<div id="discovery" hidden><div class="k">DISCOVERY</div><h3></h3><p></p><div class="r"></div></div>
+<div id="cine" hidden></div>
+<div id="fade"></div>
+
+<div id="credits" class="screen" hidden>
+  <div class="card">
+    <h2>The Last Drop</h2>
+    <p>You drained Hollowmere. You found her. Then you put it all back.</p>
+    <div class="stats-grid" id="credit-stats"></div>
+    <p style="color:var(--muted);font-size:13.5px">Made with three.js. Everything else, Grandpa's fault.</p>
+    <div class="row"><button class="btn primary" id="c-ng">New Game+ (+50% water prices)</button><button class="btn" id="c-free">Keep wandering</button></div>
+  </div>
+</div>
+
+<div id="lockhint" hidden>Click to look around</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
