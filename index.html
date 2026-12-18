@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Last Drop</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d2327">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="claude:search" content="The Last Drop is a first-person 3D incremental game where you drain an entire lake, starting with a single mug and working up to helpers, pumps, bottling and tourism. Walk the exposed lakebed to find relics, cap springs and uncover what lives at the bottom. Stylised low-poly lake valley with a day-night cycle, water shader and a mail-order catalog shop. Similar to idle and clicker games, lake-draining sims and cozy first-person tycoon games.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -339,5 +343,12 @@ textarea.save{width:100%;height:90px;background:#0a1d21;color:var(--text);border
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
 </script>
 <script type="module" src="src/main.js"></script>
+<script>
+// Installable app + offline play, and ask the browser to never evict the save.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+</script>
 </body>
 </html>

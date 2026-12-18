@@ -841,8 +841,18 @@ export class Game {
     }
     if (best) return best;
     if (sl === 'c') {
-      const inWater = pl.depth > 0.12;
-      if ((water && water.t < REACH + 0.6 && water.depth > 0.04) || inWater) return { kind: 'water' };
+      // the beach shelves gently, so be generous: any wet surface within a long arm's reach counts
+      const inWater = pl.depth > 0.06;
+      // at the water's edge and looking out over it: that's close enough
+      let atEdge = false;
+      if (water && water.depth > 0.01 && water.t < 10) {
+        const hl = Math.hypot(d.x, d.z) || 1;
+        for (const k of [0.8, 1.8, 2.8, 3.8]) {
+          if (this.level - this.T.heightAt(pl.pos.x + d.x / hl * k, pl.pos.z + d.z / hl * k) > 0.005) { atEdge = true; break; }
+        }
+      }
+      if ((water && water.t < REACH + 2.2 && water.depth > 0.01) || inWater || atEdge) return { kind: 'water' };
+      if (water && water.depth > 0.01 && water.t < 14) return { kind: 'waterfar' };
     }
     return null;
   }
@@ -870,6 +880,7 @@ export class Game {
       return;
     }
     if (a.kind === 'table') { this.openShop(); return; }
+    if (a.kind === 'waterfar') { this.ui.toast('Too far to reach. Get closer or aim lower at the water.'); return; }
     if (a.kind === 'place') {
       if (a.none) { this.ui.toast('Aim at the water to place the pump.'); return; }
       if (!a.ok) { this.ui.toast(a.reason, 'bad'); this.audio.play('error'); return; }
@@ -1232,6 +1243,7 @@ export class Game {
     if (!a) return '';
     switch (a.kind) {
       case 'water': return s.carried >= c.cap - 1e-6 ? `Full<small>Pour it into the Co-op trough</small>` : `<b>Click</b> to scoop<small>${c.name} · ${fmtL(c.cap)}</small>`;
+      case 'waterfar': return `<small>Get closer or aim lower to scoop</small>`;
       case 'trough': return s.carried > 0 ? `<b>Click</b> to pour ${fmtL(s.carried)} · ${fmtMoney(s.carried * price(this.e))}` : `Co-op trough<small>Bring lake water here</small>`;
       case 'table': return '<b>E</b> Open the Hollowmere Supply catalog';
       case 'pump': {

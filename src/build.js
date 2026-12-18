@@ -34,6 +34,11 @@ export const G = {
   ball: (w = 10, h = 7) => cached(`sph${w}:${h}`, () => new THREE.SphereGeometry(1, w, h)),
   torus: (tube = 0.15, seg = 8, rs = 16, arc = Math.PI * 2) => cached(`tor${tube}:${seg}:${rs}:${arc}`, () => new THREE.TorusGeometry(1, tube, seg, rs, arc)),
   cone: (seg = 8) => cached('cone' + seg, () => new THREE.ConeGeometry(1, 1, seg)),
+  // an open-topped vessel with a wall and a floor (radius 1, height 1, centred), so you can see inside it
+  cup: (seg = 14, wall = 0.12, floor = 0.14) => cached(`cup${seg}:${wall}:${floor}`, () => new THREE.LatheGeometry([
+    new THREE.Vector2(0, -0.5), new THREE.Vector2(1, -0.5), new THREE.Vector2(1, 0.5),
+    new THREE.Vector2(1 - wall, 0.5), new THREE.Vector2(1 - wall, -0.5 + floor), new THREE.Vector2(0, -0.5 + floor),
+  ], seg)),
 };
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(),
@@ -60,6 +65,7 @@ export class Builder {
   box(w, h, d, col, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { return this.add(G.box(), col, x, y, z, rx, ry, rz, w, h, d); }
   // cylinder along y, centred at (x,y,z)
   cyl(r, h, col, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, seg = 8, top = 1) { return this.add(G.cyl(seg, top), col, x, y, z, rx, ry, rz, r, h, r); }
+  cup(r, h, col, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, seg = 14, wall = 0.12, floor = 0.14) { return this.add(G.cup(seg, wall, floor), col, x, y, z, rx, ry, rz, r, h, r); }
   cone(r, h, col, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, seg = 8) { return this.add(G.cone(seg), col, x, y, z, rx, ry, rz, r, h, r); }
   ball(rx_, ry_, rz_, col, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, detail = 1) { return this.add(G.sph(detail), col, x, y, z, rx, ry, rz, rx_, ry_, rz_); }
   torus(r, tube, col, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, seg = 6, rs = 14, arc = Math.PI * 2) {

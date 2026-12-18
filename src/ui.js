@@ -128,7 +128,7 @@ export class UI {
     this.discT = setTimeout(() => { d.hidden = true; }, 7500);
   }
   hotbar(items, sel) {
-    const key = items.map((i) => i.key + ':' + (i.n ?? '') + ':' + (i.fill ?? 0).toFixed(2)).join('|') + '#' + sel;
+    const key = items.map((i) => i.key + ':' + i.name + ':' + (i.n ?? '') + ':' + (i.fill ?? 0).toFixed(2)).join('|') + '#' + sel;
     if (key === this.hotKey) return;
     const selChanged = !this.hotKey.endsWith('#' + sel);
     this.hotKey = key;
