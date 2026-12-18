@@ -86,6 +86,7 @@ export function unlocked(u, s) {
   if (r.helpers && s.helpers < r.helpers) return false;
   if (r.pumps && s.pumpsBought.reduce((a, b) => a + b, 0) < r.pumps) return false;
   if (r.relics && relicCount(s) < r.relics) return false;
+  if (r.here && s.relics.length < r.here) return false;   // discoveries at this place
   if (r.site && !siteUnlocked(s, r.site)) return false;
   return true;
 }
@@ -107,6 +108,7 @@ export function reqText(u) {
   if (r.helpers) return r.helpers === 1 ? 'Hire a helper first' : `Hire ${r.helpers} helpers first`;
   if (r.pumps) return r.pumps === 1 ? 'Buy a pump first' : `Own ${r.pumps} pumps first`;
   if (r.relics) return `Find ${r.relics} discoveries first`;
+  if (r.here) return `Find ${r.here} discoveries here first`;
   if (r.site) return `Opens up at ${SITE[r.site].name}`;
   return '';
 }
