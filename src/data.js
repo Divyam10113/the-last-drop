@@ -144,6 +144,17 @@ export const UPGRADES = [
     desc: '+16 m of lift for every pump. It hums in a key that makes the ice nervous.' },
   { id: 'hose5', cat: 'pumping', name: 'Heated hoses', cost: 300_000_000, effect: { hose: 1.3 }, req: { up: 'hose4', site: 'tarn' },
     desc: 'No more slush in the lines. All pumps move 30% more water.' },
+  // repeatable upgrades: buy them again and again, each level a bit stronger and a bit pricier
+  { id: 'overhaul', cat: 'pumping', name: 'Pump overhaul', cost: 500_000, effect: { hose: 1.06 }, repeat: { growth: 2.0, max: 60 }, req: { site: 'quarry' },
+    desc: 'Strip every pump down, clean it, tune it, put it back. Each level: all pumps move 6% more water.' },
+  { id: 'overdrive', cat: 'pumping', name: 'Booster overdrive', cost: 900_000, effect: { lift: 2 }, repeat: { growth: 2.1, max: 25 }, req: { up: 'boost3', site: 'quarry' },
+    desc: 'Run the booster stations a little hotter. Each level: +2 m of lift for every pump.' },
+  { id: 'training', cat: 'crew', name: 'Crew training', cost: 250_000, effect: { helperSpeed: 1.08 }, repeat: { growth: 1.9, max: 30 }, req: { site: 'quarry' },
+    desc: 'Drills, stretches and a better route to the water. Each level: helpers walk 8% faster.' },
+  { id: 'reputation', cat: 'business', name: 'Water reputation', cost: 800_000, effect: { price: 1.06 }, repeat: { growth: 2.0, max: 60 }, req: { site: 'quarry' },
+    desc: 'Word gets around about whose water this is. Each level: every litre sells for 6% more, wherever you are.' },
+  { id: 'fitness', cat: 'gear', name: 'Morning jog', cost: 100_000, effect: { speed: 1.05 }, repeat: { growth: 1.8, max: 10 }, req: { site: 'quarry' },
+    desc: 'Every day, a lap around the rim before work. Each level: move 5% faster.' },
   // business
   { id: 'market1', cat: 'business', at: 'hollow', name: 'Dryburg farms contract', cost: 60, effect: { price: 1.5 },
     desc: 'The farmers outside Dryburg will pay 50% more per litre.' },

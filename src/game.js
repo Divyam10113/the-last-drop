@@ -4,7 +4,7 @@ import { ECON, CONTAINERS, PUMPS, HELPERS, UPGRADES } from './data.js';
 import { SITES, SITE } from './sites.js';
 import {
   UP, DEPOT_Y, REACH, effects, pumpCost, helperCost, liftAt, pumpEff, price, incomeFor, helperTrip,
-  springInflow, unlocked, reqText, fmtMoney, fmtBig, fmtL, fmtRate, setEconSite, pumpUnlocked, siteUnlocked, siteEnded, relicCount,
+  springInflow, unlocked, reqText, fmtMoney, fmtBig, fmtL, fmtRate, setEconSite, upLevel, upMaxed, upCost, pumpUnlocked, siteUnlocked, siteEnded, relicCount,
 } from './economy.js';
 import { N, HALF, CELL, L0, mulberry32 } from './terrain.js';
 import { MAT, Builder } from './build.js';
@@ -35,7 +35,7 @@ const DRAFT = [0.04, 0.12, 0.2, 0.3, 0.38, 0.5, 0.6, 0.7];
 const NT = PUMPS.length;
 const JUNK_NAME = { tire: 'an old tyre', boot: 'a boot', can: 'a soda can', bike: 'a bicycle', cart: 'a shopping cart', chair: 'a patio chair', cone: 'a traffic cone', tv: 'a television', duck: 'a rubber duck', anchor: 'an anchor' };
 const JUNK_PAY = [[0, 2], [0.5, 10], [1, 40], [2, 180], [3, 450], [5, 1500], [8, 3000], [12, 5000], [20, 8000], [35, 12000]];
-const UP_ICON = { shoes: 'shoe', phone: 'phone', waders: 'waders', headlamp: 'lamp', crew1: 'crew', crew2: 'crew', crew3: 'crew', crew4: 'crew', boots: 'shoe', bunk: 'crew', relay: 'crew', stand: 'market', tune: 'hose', shack: 'gift', ads: 'market', qboots: 'shoe', qbike: 'shoe', tcleats: 'shoe', tsled: 'shoe', qforeman: 'crew', qbunk: 'crew', tguides: 'crew', tbunk: 'crew', qfilter: 'hose', qcomp: 'boost', theat: 'hose', tcomp: 'boost', qgift: 'gift', tgift: 'gift', qmarket1: 'market', qmarket2: 'market', qmarket3: 'market', tmarket1: 'market', tmarket2: 'market', tmarket3: 'market', qbottle: 'bottle', tbottle: 'bottle', qtours: 'deck', qcafe: 'gift', tcocoa: 'gift', tlodge: 'museum', crew5: 'crew', crew6: 'crew', boost4: 'boost', boost5: 'boost', hose4: 'hose', hose5: 'hose', hose1: 'hose', hose2: 'hose', hose3: 'hose', boost1: 'boost', boost2: 'boost', boost3: 'boost', crawler: 'crawler', autodeploy: 'drop', market1: 'market', market2: 'market', market3: 'market', market4: 'market', bottle1: 'bottle', bottle2: 'bottle', bottle3: 'bottle', deck: 'deck', gift: 'gift', museum: 'museum' };
+const UP_ICON = { shoes: 'shoe', phone: 'phone', waders: 'waders', headlamp: 'lamp', crew1: 'crew', crew2: 'crew', crew3: 'crew', crew4: 'crew', boots: 'shoe', bunk: 'crew', relay: 'crew', stand: 'market', tune: 'hose', shack: 'gift', ads: 'market', qboots: 'shoe', qbike: 'shoe', tcleats: 'shoe', tsled: 'shoe', qforeman: 'crew', qbunk: 'crew', tguides: 'crew', tbunk: 'crew', qfilter: 'hose', qcomp: 'boost', theat: 'hose', tcomp: 'boost', qgift: 'gift', tgift: 'gift', qmarket1: 'market', qmarket2: 'market', qmarket3: 'market', tmarket1: 'market', tmarket2: 'market', tmarket3: 'market', qbottle: 'bottle', tbottle: 'bottle', qtours: 'deck', qcafe: 'gift', tcocoa: 'gift', tlodge: 'museum', crew5: 'crew', crew6: 'crew', overhaul: 'hose', overdrive: 'boost', training: 'crew', reputation: 'market', fitness: 'shoe', boost4: 'boost', boost5: 'boost', hose4: 'hose', hose5: 'hose', hose1: 'hose', hose2: 'hose', hose3: 'hose', boost1: 'boost', boost2: 'boost', boost3: 'boost', crawler: 'crawler', autodeploy: 'drop', market1: 'market', market2: 'market', market3: 'market', market4: 'market', bottle1: 'bottle', bottle2: 'bottle', bottle3: 'bottle', deck: 'deck', gift: 'gift', museum: 'museum' };
 const HELD_POS = { mug: [0.25, -0.25, -0.5], pan: [0.3, -0.28, -0.55], bucket: [0.3, -0.2, -0.55], yoke: [0, -0.1, -0.62], barrel: [0, 0.06, -0.48], tank: [0.24, -0.12, -0.5], pump: [0.24, -0.2, -0.55], cap: [0.26, -0.18, -0.55] };
 
 export function newState(ngPlus = 0) {
@@ -1097,8 +1097,9 @@ export class Game {
       if (u.cat !== cat) continue;
       if (u.at && u.at !== this.site.id) continue;                       // another place's local business
       if (u.req && u.req.site && !siteUnlocked(s, u.req.site)) continue;  // no spoilers for places you haven't reached
-      const owned = !!s.up[u.id], ok = unlocked(u, s);
-      out.push({ key: 'u:' + u.id, icon: icon(UP_ICON[u.id] || 'market'), name: u.name, desc: u.desc, cost: u.cost,
+      const owned = upMaxed(u, s), ok = unlocked(u, s), lv = upLevel(u, s);
+      out.push({ key: 'u:' + u.id, icon: icon(UP_ICON[u.id] || 'market'), name: u.name, desc: u.desc, cost: upCost(u, s),
+        sub: u.repeat ? `level ${lv}${lv >= u.repeat.max ? ' (max)' : ''}` : '', ownedText: u.repeat ? 'Maxed out' : undefined,
         state: owned ? 'owned' : ok ? 'buy' : 'locked', req: !owned && !ok ? reqText(u) : '' });
     }
     // what you can buy first, then what's coming, then what you already have
@@ -1132,12 +1133,12 @@ export class Game {
       };
     } else if (kind === 'u') {
       const u = UP[arg];
-      if (!u || s.up[arg] || !unlocked(u, s)) return false;
-      cost = u.cost;
+      if (!u || upMaxed(u, s) || !unlocked(u, s)) return false;
+      cost = upCost(u, s);
       done = () => {
-        s.up[arg] = 1;
+        s.up[arg] = u.repeat ? upLevel(u, s) + 1 : 1;
         this.e = effects(s);
-        this.ui.toast(`${u.name}: done!`, 'good');
+        this.ui.toast(u.repeat ? `${u.name}: level ${s.up[arg]}!` : `${u.name}: done!`, 'good');
         if (UP[arg].effect.price) this.refreshTroughSign();
         if (arg === 'bottle1' && !s.msgs.bottling) { s.msgs.bottling = 1; this.say('bottling'); }
         if (arg === 'phone') this.ui.toast('Press B anywhere to open the catalog.');

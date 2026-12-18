@@ -212,7 +212,7 @@ const tarn = {
   coop: 'Hightop Ice & Water', supply: 'Hightop Outfitters', springWho: "Grandpa's 1958 notebook",
   welcome: ['FROSTJAW TARN', 'elevation 2,140 m · glacier lake · bring a hat'],
   mapTitle: "Grandpa's 1958 sketch of Frostjaw",
-  volume: 2_000_000_000, priceMult: 20, junkMult: 400, mapSpan: 300, gaugeStep: 8, gauges: 8,
+  volume: 6_000_000_000, priceMult: 20, junkMult: 400, mapSpan: 300, gaugeStep: 8, gauges: 8,
   terrain: { kind: 'tarn', seed: 41 },
   junk: { seed: 909, count: 56, max: 60, pitAt: 55.5, kinds: ['boot', 'can', 'duck', 'chair', 'tire', 'boot', 'anchor', 'can'] },
   theme: 'snow',

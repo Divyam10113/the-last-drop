@@ -19,11 +19,12 @@ export function effects(s) {
   for (const u of UPGRADES) {
     if (!s.up[u.id]) continue;
     if (u.at && u.at !== HERE.id) continue;      // local contracts and businesses only work where they are
+    const lv = u.repeat ? +s.up[u.id] || 0 : 1;      // repeatable upgrades stack once per level
     for (const k in u.effect) {
       const v = u.effect[k];
-      if (k === 'speed' || k === 'hose' || k === 'price' || k === 'helperSpeed') e[k] *= v;
+      if (k === 'speed' || k === 'hose' || k === 'price' || k === 'helperSpeed') e[k] *= Math.pow(v, lv);
       else if (k === 'relay') e[k] = Math.min(e[k], v);
-      else if (k === 'lift') e[k] += v;
+      else if (k === 'lift') e[k] += v * lv;
       else e[k] = Math.max(e[k], v);
     }
   }
@@ -39,6 +40,10 @@ export function effects(s) {
   return e;
 }
 
+// what the next level (or the only level) of an upgrade costs
+export const upLevel = (u, s) => (u.repeat ? +s.up[u.id] || 0 : s.up[u.id] ? 1 : 0);
+export const upMaxed = (u, s) => (u.repeat ? upLevel(u, s) >= u.repeat.max : !!s.up[u.id]);
+export const upCost = (u, s) => (u.repeat ? Math.round(u.cost * Math.pow(u.repeat.growth, upLevel(u, s))) : u.cost);
 export const pumpCost = (t, owned) => Math.round(PUMPS[t].cost * Math.pow(ECON.pumpGrowth, owned) * 100) / 100;
 export const helperCost = (n) => Math.round(HELPERS.baseCost * Math.pow(HELPERS.growth, n) * 100) / 100;
 export const liftAt = (level) => DEPOT_Y - level;
