@@ -154,26 +154,35 @@ export function signMesh(tex, w, h, emissive = 0) {
 }
 
 // ---------- foliage & scatter geometry (for instancing) ----------
-export function pineGeo() {
+// foliage takes an optional palette so each site can have its own season
+export function pineGeo(pal = {}) {
   const b = new Builder();
+  const c = pal.cones || [0x2f5a36, 0x346540, 0x3b7046];
   b.cyl(0.22, 2.0, 0x5b3d26, 0, 1.0, 0, 0, 0, 0, 6, 0.7);
-  b.cone(1.75, 2.6, 0x2f5a36, 0, 2.3, 0, 0, 0.3, 0, 7);
-  b.cone(1.35, 2.3, 0x346540, 0, 3.6, 0, 0, 0.9, 0, 7);
-  b.cone(0.95, 2.0, 0x3b7046, 0, 4.8, 0, 0, 0.2, 0, 7);
+  b.cone(1.75, 2.6, c[0], 0, 2.3, 0, 0, 0.3, 0, 7);
+  b.cone(1.35, 2.3, c[1], 0, 3.6, 0, 0, 0.9, 0, 7);
+  b.cone(0.95, 2.0, c[2], 0, 4.8, 0, 0, 0.2, 0, 7);
+  if (pal.snow) {
+    b.cone(1.45, 1.0, 0xf2f6f8, 0, 2.95, 0, 0, 0.3, 0, 7);
+    b.cone(1.1, 0.9, 0xf2f6f8, 0, 4.15, 0, 0, 0.9, 0, 7);
+    b.cone(0.62, 0.9, 0xf6f9fa, 0, 5.45, 0, 0, 0.2, 0, 7);
+  }
   return b.single();
 }
-export function roundTreeGeo() {
+export function roundTreeGeo(pal = {}) {
   const b = new Builder();
+  const c = pal.leaves || [0x4f8a3c, 0x5c9a45, 0x447a35];
   b.cyl(0.24, 2.6, 0x5e4330, 0, 1.3, 0, 0, 0, 0, 6, 0.75);
-  b.ball(1.8, 1.55, 1.8, 0x4f8a3c, 0, 3.6, 0, 0, 0, 0, 0);
-  b.ball(1.2, 1.05, 1.2, 0x5c9a45, 0.9, 4.4, 0.4, 0.4, 0, 0, 0);
-  b.ball(1.1, 0.95, 1.1, 0x447a35, -0.8, 3.2, -0.6, 0, 0.5, 0, 0);
+  b.ball(1.8, 1.55, 1.8, c[0], 0, 3.6, 0, 0, 0, 0, 0);
+  b.ball(1.2, 1.05, 1.2, c[1], 0.9, 4.4, 0.4, 0.4, 0, 0, 0);
+  b.ball(1.1, 0.95, 1.1, c[2], -0.8, 3.2, -0.6, 0, 0.5, 0, 0);
   return b.single();
 }
-export function bushGeo() {
+export function bushGeo(pal = {}) {
   const b = new Builder();
-  b.ball(0.9, 0.7, 0.9, 0x4a7f38, 0, 0.5, 0, 0, 0, 0, 0);
-  b.ball(0.6, 0.5, 0.6, 0x5a9244, 0.6, 0.45, 0.2, 0, 0.6, 0, 0);
+  const c = pal.bush || [0x4a7f38, 0x5a9244];
+  b.ball(0.9, 0.7, 0.9, c[0], 0, 0.5, 0, 0, 0, 0, 0);
+  b.ball(0.6, 0.5, 0.6, c[1], 0.6, 0.45, 0.2, 0, 0.6, 0, 0);
   return b.single();
 }
 export function rockGeo(seed = 1) {
@@ -195,12 +204,13 @@ export function rockGeo(seed = 1) {
   ng.computeVertexNormals();
   return ng;
 }
-export function tuftGeo() {
+export function tuftGeo(pal = {}) {
   const b = new Builder();
+  const c = pal.grass || [0x6f9f45, 0x5e8f3c];
   for (let k = 0; k < 5; k++) {
     const a = (k / 5) * Math.PI * 2 + 0.3;
     const lean = 0.25 + (k % 2) * 0.15;
-    b.add(G.cone(3), k % 2 ? 0x6f9f45 : 0x5e8f3c, Math.cos(a) * 0.06, 0.22, Math.sin(a) * 0.06, Math.cos(a) * lean, a, Math.sin(a) * lean, 0.05, 0.5 + (k % 3) * 0.1, 0.02);
+    b.add(G.cone(3), k % 2 ? c[0] : c[1], Math.cos(a) * 0.06, 0.22, Math.sin(a) * 0.06, Math.cos(a) * lean, a, Math.sin(a) * lean, 0.05, 0.5 + (k % 3) * 0.1, 0.02);
   }
   return b.single();
 }
@@ -210,11 +220,11 @@ export function flowerGeo() {
   b.ball(0.07, 0.05, 0.07, 0xffffff, 0, 0.44, 0, 0, 0, 0, 0);
   return b.single();
 }
-export function reedGeo() {
+export function reedGeo(pal = {}) {
   const b = new Builder();
   for (let k = 0; k < 6; k++) {
     const a = k * 1.7, r = 0.12 + (k % 3) * 0.06, h = 1.1 + (k % 4) * 0.18;
-    b.add(G.cone(3), 0x7c8f4a, Math.cos(a) * r, h / 2, Math.sin(a) * r, Math.cos(a) * 0.12, a, Math.sin(a) * 0.12, 0.035, h, 0.02);
+    b.add(G.cone(3), pal.reed || 0x7c8f4a, Math.cos(a) * r, h / 2, Math.sin(a) * r, Math.cos(a) * 0.12, a, Math.sin(a) * 0.12, 0.035, h, 0.02);
     if (k % 2 === 0) b.cyl(0.04, 0.22, 0x5a3c22, Math.cos(a) * r * 1.1, h * 0.86, Math.sin(a) * r * 1.1, 0, 0, 0, 5);
   }
   return b.single();

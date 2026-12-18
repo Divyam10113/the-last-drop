@@ -6,8 +6,8 @@ import { makeLayout } from './layout.js';
 import { World } from './world.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
-import { Game, newState } from './game.js';
-import { ECON } from './data.js';
+import { Game, newState, setSite } from './game.js';
+import { SITES, SITE } from './sites.js';
 import { fmtMoney } from './economy.js';
 import * as SAVE from './save.js';
 
@@ -15,12 +15,6 @@ const $ = (id) => document.getElementById(id);
 const wait = () => new Promise((r) => setTimeout(r, 16));
 const setLoad = (t, f) => { $('load-text').textContent = t; $('load-bar').style.width = f * 100 + '%'; };
 
-const STORY = [
-  'Grandpa Ned spent fifty years in a cabin on the shore of Hollowmere Lake, telling anyone who would listen that something lived at the bottom. Nobody in Dryburg believed him.',
-  'When he passed, he left you the cabin, a battered notebook full of sketches of a long-necked... something, and his favourite mug.',
-  'Meanwhile, Dryburg is bone dry. The water Co-op will pay for every litre of lake water you can bring them.',
-  'So: one lake full of water, one town that needs it, one chipped mug, and one very old question. Time to find out if Grandpa was right.',
-];
 const DEFAULTS = { sens: 1, fov: 75, vol: 0.8, mus: 0.45, quality: 'mid', inv: false, fps: false };
 
 let world, game, ui, audio, T, L;
@@ -29,30 +23,35 @@ let mode = 'loading';           // loading | title | play | pause | credits
 let overlay = null;             // shop | journal | map | settings | howto | story
 let backTo = null;              // where settings/howto return to
 let locked = false, dragMode = false, dragging = false, menuUnlock = false;
-let savedState = null, cloudChecked = false;
+let savedState = null, cloudChecked = false, creditsOpts = null;
+let site = SITES[0];
 const keys = {};
 const input = { f: 0, b: 0, l: 0, r: 0, run: 0, jump: 0 };
 let titleAngle = 0.6, titleTod = 0.31;
 
 async function boot() {
   try {
-    setLoad('Shaping the valley…', 0.1); await wait();
+    savedState = SAVE.loadLocal();
+    site = SITE[savedState && savedState.site] || SITES[0];
+    setSite(site);
+    const travelling = sessionStorage.getItem('tld-autoplay');
+    setLoad(travelling ? `Driving to ${site.name}…` : 'Shaping the valley…', 0.1); await wait();
     initMaterials();
-    T = generateTerrain();
-    L = makeLayout(T);
-    setLoad('Planting the forest…', 0.4); await wait();
-    world = new World($('gl'), T, L, settings);
-    setLoad('Building Grandpa\'s cabin…', 0.7); await wait();
+    T = generateTerrain(site);
+    L = makeLayout(T, site);
+    setLoad(site.theme === 'snow' ? 'Piling up the snow…' : site.theme === 'autumn' ? 'Raking the leaves…' : 'Planting the forest…', 0.4); await wait();
+    world = new World($('gl'), T, L, settings, site.theme);
+    setLoad('Unloading the truck…', 0.7); await wait();
     audio = new Audio();
     audio.setVolume(settings.vol, settings.mus);
     game = new Game(world, T, L, null, audio, settings);
     ui = new UI(game);
     game.ui = ui;
     ui.buildMapBase(T);
+    ui.siteTexts(site);
     hookGame();
     window.__tld = { game, world, ui, T, L };
-    setLoad('Filling the lake…', 0.9); await wait();
-    savedState = SAVE.loadLocal();
+    setLoad('Filling the water…', 0.9); await wait();
     game.load(savedState || newState(), false);
     world.camera.fov = settings.fov; world.camera.updateProjectionMatrix();
     // warm up shaders with one render
@@ -63,6 +62,7 @@ async function boot() {
     showTitle();
     const ld = $('loading'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 700);
     requestAnimationFrame(frame);
+    if (travelling) { sessionStorage.removeItem('tld-autoplay'); startPlaying(false); }
     checkCloud();
   } catch (err) {
     console.error(err);
@@ -75,7 +75,10 @@ async function checkCloud() {
   cloudChecked = true;
   if (res && res.found && res.state && (!savedState || (res.state.saved || 0) > (savedState.saved || 0))) {
     savedState = res.state;
-    if (mode === 'title') { game.load(savedState, false); showTitle(); }
+    if (mode === 'title') {
+      if ((savedState.site || 'hollow') !== site.id) { SAVE.saveLocal(savedState); location.reload(); return; }
+      game.load(savedState, false); showTitle();
+    }
   }
   if (mode === 'title') showTitle();
 }
@@ -91,10 +94,24 @@ function hookGame() {
   game.hooks.closeMenus = () => closeOverlay();
   game.hooks.unlock = () => { menuUnlock = true; if (document.pointerLockElement) document.exitPointerLock(); };
   game.hooks.relock = () => lock();
-  game.hooks.credits = (stats) => {
+  game.hooks.credits = (stats, opts) => {
     mode = 'credits';
+    creditsOpts = opts || {};
     unlockQuiet();
-    ui.credits(stats);
+    ui.credits(stats, creditsOpts, site);
+  };
+  // driving somewhere else: save the new state and reload into that place
+  game.hooks.travel = (state, to) => {
+    mode = 'loading';
+    overlay = null;
+    SAVE.saveLocal(state);
+    SAVE.saveCloud(state);
+    savedState = state;
+    sessionStorage.setItem('tld-autoplay', '1');
+    unlockQuiet();
+    ['shop', 'journal', 'map', 'travel', 'pause', 'credits'].forEach((id) => ui.show(id, false));
+    ui.travelCard(to ? `Driving to ${to.name}…` : 'Loading…');
+    setTimeout(() => location.reload(), 1300);
   };
   game.closeMenus = () => closeOverlay();
 }
@@ -105,14 +122,15 @@ function showTitle() {
   if (game) game.playing = false;
   $('hud').hidden = true;
   $('title').hidden = false;
-  const has = !!savedState && (savedState.stats?.pours > 0 || savedState.stats?.scoops > 0 || savedState.money > 0 || savedState.ended || savedState.ngPlus > 0);
+  const has = !!savedState && (savedState.stats?.pours > 0 || savedState.stats?.scoops > 0 || savedState.money > 0 || savedState.ended || savedState.ngPlus > 0 || (savedState.site && savedState.site !== 'hollow'));
   $('b-continue').hidden = !has;
   $('b-new').textContent = 'New game';
   $('b-new').classList.toggle('primary', !has);
   let note = '';
   if (has) {
-    const frac = (savedState.water ?? ECON.volume) / ECON.volume;
-    note = savedState.ended ? `Your save: Hollowmere drained and refilled${savedState.ngPlus ? ` · New Game+ ${savedState.ngPlus}` : ''}.` : `Your save: day ${savedState.day}, ${fmtMoney(savedState.money)}, Hollowmere ${(frac * 100).toFixed(frac > 0.99 ? 2 : 1)}% full.`;
+    const st = SITE[savedState.site] || SITES[0];
+    const frac = (savedState.water ?? st.volume) / st.volume;
+    note = savedState.ended ? `Your save: ${st.short} drained and refilled${savedState.ngPlus ? ` · New Game+ ${savedState.ngPlus}` : ''}.` : `Your save: day ${savedState.day}, ${fmtMoney(savedState.money)}, ${st.short} ${(frac * 100).toFixed(frac > 0.99 ? 2 : 1)}% full.`;
   }
   note += SAVE.hasCloud() ? ' Synced to your account.' : cloudChecked ? '' : '';
   $('savenote').textContent = note;
@@ -124,26 +142,43 @@ function startPlaying(fresh) {
   $('title').hidden = true;
   if (fresh) {
     const st = newState(0);
+    if (site.id !== 'hollow') { game.hooks.travel(st, SITES[0]); return; }
     game.load(st, false);
     savedState = null;
+  } else {
+    const away = game.load(savedState || newState(), true);
+    if (mode === 'loading') return;   // the save belongs to another place: on our way there
+    if (away && (away.money > 0.01 || away.drop > 0.001)) {
+      const h = Math.floor(away.secs / 3600), m = Math.round((away.secs % 3600) / 60);
+      ui.message('While you were away', `${h ? h + 'h ' : ''}${m}m went by. Your pumps and crew earned ${fmtMoney(away.money)} and ${site.short} dropped ${(away.drop * 100).toFixed(1)} cm.`);
+    }
+  }
+  if (!game.s.intro) {
+    // first time here: the story for this place
     mode = 'story-wait';
     overlay = 'story';
-    ui.story(STORY, () => {
+    ui.story(site.story, () => {
       overlay = null;
-      game.s.seenStory = true;
+      game.s.intro = true;
       enterPlay();
+      arrivalNotes();
       setTimeout(() => game.say('start'), 1200);
       game.save();
     });
     return;
   }
-  const away = game.load(savedState || newState(), true);
   enterPlay();
-  if (away && (away.money > 0.01 || away.drop > 0.001)) {
-    const h = Math.floor(away.secs / 3600), m = Math.round((away.secs % 3600) / 60);
-    ui.message('While you were away', `${h ? h + 'h ' : ''}${m}m went by. Your pumps and crew earned ${fmtMoney(away.money)} and Hollowmere dropped ${(away.drop * 100).toFixed(1)} cm.`);
-  }
+  arrivalNotes();
   game.save();
+}
+
+function arrivalNotes() {
+  const s = game.s;
+  if (game.arrivalNote) { ui.toast(game.arrivalNote, 'good'); game.arrivalNote = null; }
+  if (s.ngPlus && s.msgs.ngIntro === 1) {
+    s.msgs.ngIntro = 2;
+    ui.message('New Game+', `Somehow, Hollowmere is full and Mossy is fast asleep at the bottom again. Water sells for ${50 * s.ngPlus}% more this time.`);
+  }
 }
 
 function enterPlay() {
@@ -185,6 +220,7 @@ function openOverlay(id) {
   if (id === 'shop') ui.openShop();
   else if (id === 'journal') ui.openJournal();
   else if (id === 'map') ui.openMap();
+  else if (id === 'travel') ui.openTravel();
   audio.play('click');
   updateLockHint();
 }
@@ -192,7 +228,7 @@ function closeOverlay(silent) {
   if (!overlay) return;
   const id = overlay;
   overlay = null;
-  ['shop', 'journal', 'map', 'settings', 'howto'].forEach((s) => ui.show(s, false));
+  ['shop', 'journal', 'map', 'travel', 'settings', 'howto'].forEach((s) => ui.show(s, false));
   if (id === 'settings' || id === 'howto') {
     if (backTo === 'pause') { ui.show('pause'); backTo = null; return; }
     if (backTo === 'title') { backTo = null; return; }
@@ -206,15 +242,15 @@ function pause() {
   if (overlay) { closeOverlay(true); }
   mode = 'pause';
   const s = game.s;
-  $('pause-sub').textContent = `Day ${s.day} · ${fmtMoney(s.money)} · Hollowmere ${((s.water / ECON.volume) * 100).toFixed(2)}% full`;
+  $('pause-sub').textContent = `Day ${s.day} · ${fmtMoney(s.money)} · ${site.short} ${((s.water / site.volume) * 100).toFixed(2)}% full`;
   $('p-save').value = SAVE.encode(game.snapshot());
   let ng = $('p-ng');
-  if (s.ended && !ng) {
+  if (s.ended && !site.next && !ng) {
     ng = document.createElement('button'); ng.className = 'btn'; ng.id = 'p-ng'; ng.textContent = 'New Game+';
     ng.addEventListener('click', () => { ui.show('pause', false); game.newGamePlus(); enterPlay(); });
     $('p-title').before(ng);
   }
-  if (ng) ng.hidden = !s.ended;
+  if (ng) ng.hidden = !(s.ended && !site.next);
   ui.show('pause');
   game.save();
   updateLockHint();
@@ -280,15 +316,19 @@ function bindUI() {
     try {
       const st = SAVE.decode($('p-save').value);
       game.load(st, false);
+      if (mode === 'loading') return;
       game.save();
       ui.toast('Save loaded.', 'good');
       resume();
     } catch { ui.toast('That doesn\'t look like a save from The Last Drop.', 'bad'); }
   });
-  $('c-ng').addEventListener('click', () => { ui.show('credits', false); game.newGamePlus(); enterPlay(); });
+  $('c-ng').addEventListener('click', () => {
+    if (creditsOpts && creditsOpts.next) { game.travel(creditsOpts.next.id); return; }
+    ui.show('credits', false); game.newGamePlus(); if (mode !== 'loading') enterPlay();
+  });
   $('c-free').addEventListener('click', () => {
     ui.show('credits', false); enterPlay();
-    ui.toast('Hollowmere is yours. New Game+ is in the pause menu (Esc) whenever you like.');
+    ui.toast(creditsOpts && creditsOpts.next ? `${site.short} is yours. The truck by the cabin will take you on whenever you're ready.` : `${site.short} is yours. New Game+ is in the pause menu (Esc) whenever you like.`);
   });
 }
 
@@ -333,7 +373,7 @@ function bindInput() {
     }
     if (mode !== 'play') return;
     if (overlay) {
-      if ((k === 'KeyM' && overlay === 'map') || (k === 'Tab' && overlay === 'journal') || (k === 'KeyB' && overlay === 'shop') || (k === 'KeyE' && overlay === 'shop')) closeOverlay();
+      if ((k === 'KeyM' && overlay === 'map') || (k === 'Tab' && overlay === 'journal') || (k === 'KeyB' && overlay === 'shop') || (k === 'KeyE' && (overlay === 'shop' || overlay === 'travel'))) closeOverlay();
       return;
     }
     if (game.cine) return;

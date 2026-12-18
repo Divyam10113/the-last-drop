@@ -3,13 +3,13 @@
 // served from this cache when it is not, so the installed app opens either way.
 // Three.js and the fonts come from CDNs and are cached on first use.
 
-const CACHE = 'last-drop-v1';
+const CACHE = 'last-drop-v2';
 const CORE = [
   './', 'index.html', 'manifest.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'src/audio.js', 'src/build.js', 'src/data.js', 'src/economy.js', 'src/fx.js',
-  'src/game.js', 'src/layout.js', 'src/main.js', 'src/models.js', 'src/player.js',
-  'src/save.js', 'src/shaders.js', 'src/terrain.js', 'src/ui.js', 'src/world.js',
+  'src/game.js', 'src/layout.js', 'src/main.js', 'src/models.js', 'src/models2.js', 'src/player.js',
+  'src/save.js', 'src/shaders.js', 'src/sites.js', 'src/terrain.js', 'src/ui.js', 'src/world.js',
 ];
 const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 

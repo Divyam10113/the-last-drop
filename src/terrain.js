@@ -1,4 +1,4 @@
-// Hollowmere Lake terrain: a deterministic heightmap.
+// Terrain for every site: deterministic heightmaps.
 // Pure math, no three.js, so the balancing script can run it in Node too.
 
 export const N = 257;              // vertices per side
@@ -7,8 +7,9 @@ export const HALF = SIZE / 2;
 export const CELL = SIZE / (N - 1);
 export const L0 = 0;               // starting water level (world y)
 
-export const CRATER = { x: -16, z: -12, r: 34, depth: 24, ramp: Math.PI / 2 - 0.45 };
-export const ISLAND = { x: 50, z: -38, r: 30, top: 5.4 };
+// Hollowmere's pit and island (other sites define their own in generateTerrain)
+const CRATER = { x: -16, z: -12, r: 34, depth: 24, ramp: Math.PI / 2 - 0.45 };
+const ISLAND = { x: 50, z: -38, r: 30, top: 5.4 };
 
 export function mulberry32(a) {
   return function () {
@@ -62,8 +63,7 @@ function angDiff(a, b) {
   return Math.abs(d);
 }
 
-// Builds everything the game needs to know about the ground.
-export function generateTerrain(seed = 11) {
+function hollowShape(seed) {
   const noise = makeNoise(seed);
   const noiseB = makeNoise(seed + 97);
   const fbm = (x, z, oct, f, nz = noise) => {
@@ -140,7 +140,148 @@ export function generateTerrain(seed = 11) {
     }
     return h;
   }
+  return { height, shoreR, home, road, pit: CRATER, island: ISLAND, ramps: [] };
+}
 
+// --- shared pieces for the newer sites ---
+function makeFbm(seed) {
+  const noise = makeNoise(seed), noiseB = makeNoise(seed + 97);
+  const fbm = (x, z, oct, f, nz = noise) => {
+    let a = 1, s = 0, n = 0;
+    for (let o = 0; o < oct; o++) { s += a * nz(x * f, z * f); n += a; a *= 0.5; f *= 2.03; }
+    return s / n;
+  };
+  return { noise, noiseB, fbm };
+}
+// the base camp: a flat clearing south of the water, a road out to town and a pad for the cabin
+function campLand(x, z, o, h, home, road) {
+  const dh = Math.hypot((x - home.x) * 0.8, z - (home.z + 22));
+  const wHome = 1 - sstep(26, 46, dh);
+  const target = L0 + 0.25 + o * 0.05;
+  h = lerp(h, Math.min(h, target + 0.6), wHome);
+  if (z > home.z + 10) {
+    const wRoad = (1 - sstep(4, 9, Math.abs(x - road.x - Math.sin(z * 0.03) * 6))) * sstep(home.z + 10, home.z + 30, z);
+    const roadH = L0 + 1.2 + (z - home.z - 10) * 0.07;
+    h = lerp(h, roadH, wRoad * 0.9);
+  }
+  const px = Math.max(0, Math.abs(x - 17) - 7), pz = Math.max(0, Math.abs(z - (home.z + 21)) - 6.5);
+  return lerp(h, L0 + 1.35, 1 - sstep(0, 5, Math.hypot(px, pz)));
+}
+// a straight walkable ramp from a rim point down to a target depth
+function makeRamp(x0, z0, x1, z1, d0, d1, half) {
+  const len = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / len, uz = (z1 - z0) / len;
+  return {
+    x0, z0, x1, z1, len, half,
+    // { depth, w } where w is how much the ramp takes over at (x,z)
+    at(x, z) {
+      const dx = x - x0, dz = z - z0;
+      const along = dx * ux + dz * uz, lat = Math.abs(dx * -uz + dz * ux);
+      if (along < -4 || along > len + 4) return null;
+      const t = clamp(along / len, 0, 1);
+      const w = (1 - sstep(half, half + 4.5, lat)) * (1 - sstep(len, len + 4, along)) * sstep(-4, 0, along);
+      return { depth: d0 + (d1 - d0) * t, w };
+    },
+  };
+}
+
+// Cinder Quarry: a granite pit cut in giant steps, a sump in the floor, two haul roads.
+function quarryShape(seed) {
+  const { noiseB, fbm } = makeFbm(seed);
+  const AX = 92, AZ = 76, D = 40, BENCH = 9, RISE = 7;
+  const shoreR = (th) => {
+    const c = Math.abs(Math.cos(th)), s = Math.abs(Math.sin(th));
+    return 1 / Math.pow(Math.pow(c / AX, 4) + Math.pow(s / AZ, 4), 0.25) + 2.5 * noiseB(Math.cos(th) * 1.6, Math.sin(th) * 1.6) + 1.2 * Math.sin(5 * th + 1);
+  };
+  const home = { x: 0, z: shoreR(Math.PI / 2) };
+  const road = { x: 26 };
+  const pit = { x: -6, z: -6, r: 15, depth: 9, ramp: 0 };
+  const rim = (th) => { const r = shoreR(th) + 1; return [Math.cos(th) * r, Math.sin(th) * r]; };
+  const [ax, az] = rim(0.78), [bx, bz] = rim(-2.25);
+  const ramps = [makeRamp(ax, az, pit.x, pit.z, 0.35, D + pit.depth - 0.5, 5.5), makeRamp(bx, bz, pit.x, pit.z, 0.35, D + pit.depth - 0.5, 5.5)];
+  pit.ramp = Math.atan2(az - pit.z, ax - pit.x);
+  function height(x, z) {
+    const r = Math.hypot(x, z), th = Math.atan2(z, x);
+    const s = shoreR(th) - r;
+    let h;
+    if (s > 0) {
+      let depth;
+      if (s < 8) depth = s * 0.07;
+      else {
+        const t = (s - 8) / BENCH, n = Math.floor(t), f = t - n;
+        depth = 0.56 + Math.min(D - 0.56, n * RISE + RISE * sstep(0.74, 1, f));
+      }
+      depth += fbm(x, z, 2, 0.06) * 0.5 * sstep(8, 20, s);
+      const dp = Math.hypot(x - pit.x, z - pit.z) / pit.r;
+      if (dp < 1.3) depth += pit.depth * (1 - sstep(0.55, 1.0, dp)) + 0.8 * (1 - sstep(0, 0.4, dp));
+      for (const rp of ramps) { const q = rp.at(x, z); if (q && q.w > 0) depth = lerp(depth, q.depth, q.w); }
+      h = L0 + 0.25 - depth;
+    } else {
+      const o = -s;
+      h = L0 + 0.25 + o * 0.05
+        + sstep(6, 70, o) * (5 + 20 * (0.5 + 0.5 * fbm(x, z, 4, 0.012)))
+        + sstep(3, 18, o) * Math.max(0, fbm(x + 40, z - 10, 3, 0.045)) * 5;   // spoil heaps
+      h = campLand(x, z, o, h, home, road);
+      // the haul roads start level with the rim
+      for (const rp of ramps) { const q = rp.at(x, z); if (q && q.w > 0) h = lerp(h, L0 + 0.6, q.w * 0.8); }
+    }
+    h += fbm(x + 50, z - 20, 2, 0.13) * 0.2;
+    h += sstep(150, 212, r) * 36 * (0.55 + 0.45 * fbm(x, z, 3, 0.02, noiseB));
+    return h;
+  }
+  return { height, shoreR, home, road, pit, island: null, ramps };
+}
+
+// Frostjaw Tarn: a long, deep, U-shaped glacier trough with ramps at both ends and an islet.
+function tarnShape(seed) {
+  const { noiseB, fbm } = makeFbm(seed);
+  const AX = 112, AZ = 76, D = 56;
+  const shoreR = (th) => {
+    const c = Math.cos(th), s = Math.sin(th);
+    return 1 / Math.sqrt((c / AX) ** 2 + (s / AZ) ** 2) + 4 * noiseB(c * 1.4, s * 1.4) + 2 * Math.sin(3 * th + 1);
+  };
+  const home = { x: 0, z: shoreR(Math.PI / 2) };
+  const road = { x: 26 };
+  const pit = { x: -8, z: -4, r: 13, depth: 7, ramp: 0 };
+  const island = { x: 22, z: -64, r: 13, top: 4.2 };
+  const rim = (th) => { const r = shoreR(th) + 1; return [Math.cos(th) * r, Math.sin(th) * r]; };
+  const [ax, az] = rim(0.05), [bx, bz] = rim(Math.PI - 0.05);
+  const ramps = [makeRamp(ax, az, pit.x, pit.z, 0.35, D + pit.depth - 0.5, 6), makeRamp(bx, bz, pit.x, pit.z, 0.35, D + pit.depth - 0.5, 6)];
+  pit.ramp = Math.atan2(az - pit.z, ax - pit.x);
+  function height(x, z) {
+    const r = Math.hypot(x, z), th = Math.atan2(z, x);
+    const s = shoreR(th) - r;
+    let h;
+    if (s > 0) {
+      let depth = Math.min(s, 6) * 0.09 + D * Math.pow(sstep(5, 44, s), 0.85);
+      depth += fbm(x, z, 3, 0.03) * 1.6 * sstep(10, 40, s);
+      const dp = Math.hypot(x - pit.x, z - pit.z) / pit.r;
+      if (dp < 1.3) depth += pit.depth * (1 - sstep(0.5, 1.0, dp)) + 0.8 * (1 - sstep(0, 0.4, dp));
+      for (const rp of ramps) { const q = rp.at(x, z); if (q && q.w > 0) depth = lerp(depth, q.depth, q.w); }
+      h = L0 + 0.25 - depth;
+    } else {
+      const o = -s;
+      h = L0 + 0.25 + o * 0.07 + sstep(6, 60, o) * (8 + 30 * (0.5 + 0.5 * fbm(x, z, 4, 0.012)));
+      h = campLand(x, z, o, h, home, road);
+      for (const rp of ramps) { const q = rp.at(x, z); if (q && q.w > 0) h = lerp(h, L0 + 0.6, q.w * 0.8); }
+    }
+    h += fbm(x + 50, z - 20, 2, 0.13) * 0.2;
+    h += sstep(140, 205, r) * 52 * (0.55 + 0.45 * fbm(x, z, 3, 0.02, noiseB));
+    const di = Math.hypot(x - island.x, z - island.z);
+    if (di < island.r) {
+      const t = di / island.r;
+      const top = island.top + fbm(x, z, 2, 0.12) * 0.5;
+      const hi = top - Math.pow(t, 1.3) * (top + 8);
+      if (hi > h) h = hi;
+    }
+    return h;
+  }
+  return { height, shoreR, home, road, pit, island, ramps };
+}
+// Builds everything the game needs to know about the ground.
+export function generateTerrain(site) {
+  const P = (site && site.terrain) || { kind: 'hollow', seed: 11 };
+  const shape = P.kind === 'quarry' ? quarryShape(P.seed) : P.kind === 'tarn' ? tarnShape(P.seed) : hollowShape(P.seed);
+  const { height, shoreR, home, road } = shape;
   const H = new Float32Array(N * N);
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) H[j * N + i] = height(-HALF + i * CELL, -HALF + j * CELL);
@@ -172,6 +313,7 @@ export function generateTerrain(seed = 11) {
 
   const t = {
     H, parent, minIdx, bottom, levels, vols, total, home, road, shoreR,
+    pit: shape.pit, island: shape.island, ramps: shape.ramps, kind: P.kind,
     bottomPos: { x: -HALF + (minIdx % N) * CELL, z: -HALF + Math.floor(minIdx / N) * CELL },
     heightAt: (x, z) => heightAt(H, x, z),
     // fraction (0..1) of the original volume still in the lake at this level

@@ -1,25 +1,38 @@
 // The game: state, the economy tick, everything placed in the valley, interactions and the ending.
 import * as THREE from 'three';
-import { ECON, CONTAINERS, PUMPS, HELPERS, UPGRADES, SPRINGS, RELICS, OBJECTIVES, MESSAGES } from './data.js';
+import { ECON, CONTAINERS, PUMPS, HELPERS, UPGRADES } from './data.js';
+import { SITES, SITE } from './sites.js';
 import {
   UP, DEPOT_Y, REACH, effects, pumpCost, helperCost, liftAt, pumpEff, price, incomeFor, helperTrip,
-  springInflow, unlocked, reqText, fmtMoney, fmtBig, fmtL, fmtRate,
+  springInflow, unlocked, reqText, fmtMoney, fmtBig, fmtL, fmtRate, setEconSite, pumpUnlocked, siteUnlocked, siteEnded, relicCount,
 } from './economy.js';
-import { N, HALF, CELL, L0, CRATER, ISLAND, mulberry32 } from './terrain.js';
+import { N, HALF, CELL, L0, mulberry32 } from './terrain.js';
 import { MAT, Builder } from './build.js';
 import {
   cabinModel, tankModel, troughModel, troughSign, manifoldModel, dockModel, gaugePost, signPost, truckModel, mailboxModel,
   bottlerModel, boosterModel, deckModel, giftShopModel, museumModel, pumpModel, PUMP_SIZE, personModel, relicModel,
   footprintGeo, junkModel, springModel, capModel, creatureModel, poseCreature, heldModel, heldPump,
 } from './models.js';
+import { drillModel, iceBlockModel, SET_COLLIDERS } from './models2.js';
 import { Player } from './player.js';
 import { DAY_LEN } from './world.js';
 import { icon } from './ui.js';
 
-const V = ECON.volume;
+// The site being played. Set once at boot (travelling reloads the page).
+let HERE = SITES[0], V = HERE.volume, SPRINGS = HERE.springs, RELICS = HERE.relics, OBJECTIVES = HERE.objectives, MESSAGES = HERE.messages;
+export function setSite(site) {
+  HERE = site; V = site.volume; SPRINGS = site.springs; RELICS = site.relics; OBJECTIVES = site.objectives; MESSAGES = site.messages;
+  setEconSite(site);
+}
+// what belongs to a site (everything else - money, upgrades, crew, pumps - travels with you)
+const SITE_KEYS = ['water', 'springs', 'caps', 'relics', 'junk', 'done', 'msgs', 'finale', 'ended', 'player', 'intro'];
+function freshSite(id) {
+  return { water: SITE[id].volume, springs: [0, 0, 0], caps: [0, 0, 0], relics: [], junk: [], done: {}, msgs: {}, finale: false, ended: false, player: null, intro: false };
+}
 const PI = Math.PI;
-const MIN_PLACE = [0.3, 0.4, 0.5, 0.6, 0.8, 1.0];
-const DRAFT = [0.04, 0.12, 0.2, 0.3, 0.38, 0.5];
+const MIN_PLACE = [0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.4];
+const DRAFT = [0.04, 0.12, 0.2, 0.3, 0.38, 0.5, 0.6, 0.7];
+const NT = PUMPS.length;
 const JUNK_NAME = { tire: 'an old tyre', boot: 'a boot', can: 'a soda can', bike: 'a bicycle', cart: 'a shopping cart', chair: 'a patio chair', cone: 'a traffic cone', tv: 'a television', duck: 'a rubber duck', anchor: 'an anchor' };
 const JUNK_PAY = [[0, 2], [0.5, 10], [1, 40], [2, 180], [3, 450], [5, 1500], [8, 3000], [12, 5000], [20, 8000], [35, 12000]];
 const UP_ICON = { shoes: 'shoe', phone: 'phone', waders: 'waders', headlamp: 'lamp', crew1: 'crew', crew2: 'crew', crew3: 'crew', crew4: 'crew', boots: 'shoe', bunk: 'crew', relay: 'crew', stand: 'market', tune: 'hose', shack: 'gift', ads: 'market', hose1: 'hose', hose2: 'hose', hose3: 'hose', boost1: 'boost', boost2: 'boost', boost3: 'boost', crawler: 'crawler', autodeploy: 'drop', market1: 'market', market2: 'market', market3: 'market', market4: 'market', bottle1: 'bottle', bottle2: 'bottle', bottle3: 'bottle', deck: 'deck', gift: 'gift', museum: 'museum' };
@@ -27,8 +40,9 @@ const HELD_POS = { mug: [0.25, -0.25, -0.5], pan: [0.3, -0.28, -0.55], bucket: [
 
 export function newState(ngPlus = 0) {
   return {
-    v: 1, money: 0, water: V, container: 0, carried: 0, helpers: 0, up: {},
-    pumps: [], nextId: 1, inv: [0, 0, 0, 0, 0, 0], pumpsBought: [0, 0, 0, 0, 0, 0], caps: [0, 0, 0],
+    v: 2, site: 'hollow', unlocked: ['hollow'], sites: {}, arrived: { hollow: 0 }, intro: false,
+    money: 0, water: SITE.hollow.volume, container: 0, carried: 0, helpers: 0, up: {},
+    pumps: [], nextId: 1, inv: new Array(NT).fill(0), pumpsBought: new Array(NT).fill(0), caps: [0, 0, 0],
     springs: [0, 0, 0], relics: [], junk: [], done: {}, msgs: {}, hype: 0,
     tod: 0.33, day: 1, ngPlus, finale: false, ended: false, seenStory: false,
     slot: 'c', player: null, saved: Date.now(),
@@ -38,9 +52,22 @@ export function newState(ngPlus = 0) {
 
 // fill in anything an older save is missing
 function upgradeState(s) {
+  const old = !s.v || s.v < 2;
   const d = newState(s.ngPlus || 0);
   for (const k in d) if (s[k] === undefined) s[k] = d[k];
   for (const k in d.stats) if (s.stats[k] === undefined) s.stats[k] = 0;
+  while (s.inv.length < NT) s.inv.push(0);
+  while (s.pumpsBought.length < NT) s.pumpsBought.push(0);
+  if (!SITE[s.site]) s.site = 'hollow';
+  if (old) {
+    s.v = 2;
+    s.intro = !!s.seenStory;
+    if (s.ended) {
+      if (!s.unlocked.includes('quarry')) s.unlocked.push('quarry');
+      // the first version threw your pumps away at the end; Mayor Pike fished them out
+      if (!s.pumps.length && s.inv.every((n) => !n)) s.inv = s.pumpsBought.slice();
+    }
+  }
   s.pumps = s.pumps.filter((p) => p && PUMPS[p.t]).map((p) => ({ t: p.t, x: p.x, z: p.z, rot: p.rot || 0, id: p.id || s.nextId++ }));
   return s;
 }
@@ -60,6 +87,7 @@ const yawTo = (dx, dz) => Math.atan2(-dx, -dz);   // rotation.y that points loca
 export class Game {
   constructor(world, T, L, ui, audio, settings) {
     this.world = world; this.T = T; this.L = L; this.ui = ui; this.audio = audio; this.settings = settings;
+    this.site = HERE;
     this.scene = world.scene;
     this.player = new Player(world.camera, T, world);
     this.player.onStep = (wet) => this.audio.play(wet ? 'wstep' : 'step');
@@ -163,9 +191,9 @@ export class Game {
     C.push({ c: true, x: dk.x - dk.w / 2 + 0.15, z: dk.z0 - 1.2, r: 0.1 });
     // keep you from stepping off the end of the dock into deep water by accident
     // staff gauges: one board per 2 m, marching out from the shore beside the dock
-    const gx0 = dk.x + 5, gz0 = dk.z0, gx1 = CRATER.x, gz1 = CRATER.z;
-    for (let k = 0; k <= 6; k++) {
-      const top = -2 * k, want = top - 2.2;
+    const gx0 = dk.x + 5, gz0 = dk.z0, gx1 = T.pit.x, gz1 = T.pit.z;
+    for (let k = 0; k < this.site.gauges; k++) {
+      const top = -this.site.gaugeStep * k, want = top - 2.2;
       let px = gx0, pz = gz0;
       for (let t = 0; t <= 1; t += 0.002) {
         px = gx0 + (gx1 - gx0) * t; pz = gz0 + (gz1 - gz0) * t;
@@ -178,13 +206,14 @@ export class Game {
     // truck, mailbox, signs
     const truck = this.addStatic(truckModel(), L.truck.x, L.truck.z, 0.35);
     this.localBox(C, truck, 0, 0, 1.0, 2.45);
+    this.truckPos = new THREE.Vector3(L.truck.x, truck.position.y + 1.3, L.truck.z);
     const mb = this.addStatic(mailboxModel(), L.cabin.x - 7, L.cabin.z + 2, 0);
     C.push({ c: true, x: mb.position.x, z: mb.position.z, r: 0.25 });
     const wx = T.road.x + Math.sin((L.shoreZ + 40) * 0.03) * 6 - 6.5, wz = L.shoreZ + 40;
-    const welcome = signPost(['HOLLOWMERE LAKE', 'no swimming · no fishing · no monster (probably)'], { w: 2.8, h: 1.2, y: 1.7, tex: { w: 768, h: 330, bg: '#2f5a3a', fg: '#f6efe0', sizes: [92, 34], colors: ['#f6efe0', '#ffd35c'] } });
+    const welcome = signPost(this.site.welcome, { w: 2.8, h: 1.2, y: 1.7, tex: { w: 768, h: 330, bg: '#2f5a3a', fg: '#f6efe0', sizes: [92, 34], colors: ['#f6efe0', '#ffd35c'] } });
     this.addStatic(welcome, wx, wz, PI * 0.85);
     C.push({ c: true, x: wx, z: wz, r: 0.6 });
-    const coop = signPost(['CO-OP DEPOT', 'Dryburg Water Co-op'], { w: 1.8, h: 0.8, y: 1.6, tex: { w: 512, h: 228, bg: '#efe4c9', fg: '#1d3a3a' } });
+    const coop = signPost(['CO-OP DEPOT', this.site.coop], { w: 1.8, h: 0.8, y: 1.6, tex: { w: 512, h: 228, bg: '#efe4c9', fg: '#1d3a3a' } });
     this.addStatic(coop, L.trough.x + 4, L.trough.z + 1, 0);
     C.push({ c: true, x: L.trough.x + 4, z: L.trough.z + 1, r: 0.3 });
     this.refreshTroughSign();
@@ -214,7 +243,7 @@ export class Game {
       const p = this.L.relics[i];
       const m = relicModel(r.model);
       let ry = rnd() * PI * 2;
-      if (r.model === 'paintings') ry = yawTo(CRATER.x - p.x, CRATER.z - p.z) + PI;
+      if (r.model === 'paintings' || r.model === 'fossil') ry = yawTo(this.T.pit.x - p.x, this.T.pit.z - p.z) + PI;
       m.position.set(p.x, p.y, p.z);
       m.rotation.y = ry;
       this.scene.add(m);
@@ -236,7 +265,7 @@ export class Game {
         wreck: [[-8, 0, 2.2], [-4.5, 0, 2.4], [-1, 0, 2.4], [2.5, 0.3, 2.4], [6, 0.8, 2.2], [8.5, 1.2, 1.6]],
         sedan: [[-1.4, 0, 1], [0, 0, 1], [1.4, 0, 1]], hut: [[0, 0, 1.3]], sub: [[-1, -2.2, 1.2], [0, 0, 1.2], [1, 2.2, 1.2]],
         paintings: [[-1.8, 0.3, 0.6], [0, 0.3, 0.6], [1.8, 0.3, 0.6]], strongbox: [[0, 0, 0.35]], bell: [[0, 0, 0.4]],
-      }[r.model];
+      }[r.model] || SET_COLLIDERS[r.model];
       if (cols) for (const [lx, lz, rr] of cols) this.localCircle(this.staticColliders, m, lx, lz, rr, { top: p.y + 3 });
       if (r.model === 'circle') for (let k = 0; k < 9; k++) { const a = (k / 9) * PI * 2; this.localCircle(this.staticColliders, m, Math.cos(a) * 5, Math.sin(a) * 5, 0.55); }
       return { def: r, obj: m, pos: new THREE.Vector3(p.x, p.y, p.z), r: m.userData.r || 0.6 };
@@ -267,10 +296,23 @@ export class Game {
   }
 
   buildCreature() {
-    const L = this.L;
-    const c = creatureModel();
-    c.root.scale.setScalar(1.2);
-    const rx = Math.cos(CRATER.ramp), rz = Math.sin(CRATER.ramp);
+    const L = this.L, kind = this.site.finale.kind;
+    const rx = Math.cos(this.T.pit.ramp), rz = Math.sin(this.T.pit.ramp);
+    this.creature = null; this.drill = null; this.ice = null; this.teaserC = null; this.jar = null;
+    if (kind === 'drill') {
+      const d = drillModel();
+      d.position.set(L.creature.x, L.creature.y - 0.1, L.creature.z);
+      d.rotation.y = yawTo(rx, rz);
+      this.scene.add(d);
+      this.drill = d;
+      this.localCircle(this.staticColliders, d, 0, 0, 1.4, { top: L.creature.y + 9 });
+      this.localCircle(this.staticColliders, d, 3.6, 1.6, 2.0, { top: L.creature.y + 3 });
+      return;
+    }
+    const c = kind === 'thaw'
+      ? creatureModel({ body: 0x5e7f8a, dark: 0x46646e, belly: 0xc9d6c8, moss1: 0x7d9aa2, moss2: 0x3f5a62, neck2: 0x56757f, snout: 0x6f8f98 })
+      : creatureModel();
+    c.root.scale.setScalar(kind === 'thaw' ? 1.75 : 1.2);
     c.root.position.set(L.creature.x, L.creature.y - 0.25, L.creature.z);
     c.root.rotation.y = yawTo(rx, rz);
     c.blink = 1;
@@ -287,6 +329,14 @@ export class Game {
     glass.position.y = 0.4;
     jar.add(glass);
     jar.position.set(jx, this.T.heightAt(jx, jz), jz);
+    if (kind === 'thaw') {
+      const ice = iceBlockModel();
+      ice.position.set(L.creature.x, L.creature.y - 0.4, L.creature.z);
+      ice.scale.setScalar(1.15);
+      this.scene.add(ice);
+      this.ice = ice;
+      return;
+    }
     this.scene.add(jar);
     this.jar = jar;
     // the night-time visitor (only her neck ever shows)
@@ -301,6 +351,8 @@ export class Game {
   // ------------------------------------------------------------------ state
   load(state, offline = true) {
     const s = upgradeState(state);
+    if (s.site !== this.site.id) { if (this.hooks.travel) this.hooks.travel(s); return null; }
+    if (s.arrived[s.site] === undefined) s.arrived[s.site] = s.stats.play;
     this.s = s;
     this.e = effects(s);
     this.level = this.T.levelForFrac(s.water / V);
@@ -327,17 +379,21 @@ export class Game {
     for (const o of this.pumpObjs.values()) this.removePumpObj(o);
     this.pumpObjs.clear();
     for (const p of s.pumps) this.makePumpObj(p);
+    if (s.deployOnArrival) {
+      delete s.deployOnArrival;
+      if (this.e.autodeploy && !s.ended && !s.finale) {
+        let n = 0;
+        for (let t = PUMPS.length - 1; t >= 0; t--) while (s.inv[t] > 0 && this.autoPlace(t)) { s.inv[t]--; n++; }
+        if (n) this.arrivalNote = `The pump drop service put ${n} of your pumps straight into ${this.site.short}.`;
+      }
+    }
     this.syncHelpers();
     this.syncBuildings();
     this.refreshTroughSign();
     if (s.player) this.player.place(s.player.x, s.player.z, s.player.yaw);
     else this.player.place(this.L.spawn.x, this.L.spawn.z, this.L.spawn.yaw);
+    this.resetFinalePiece();
     if (s.ended) this.enterEpilogue(false);
-    else {
-      this.creature.root.position.set(this.L.creature.x, this.L.creature.y - 0.25, this.L.creature.z);
-      this.creature.root.rotation.y = yawTo(Math.cos(CRATER.ramp), Math.sin(CRATER.ramp));
-      this.creature.raise = 0; this.creature.blink = 1;
-    }
     this.cine = null;
     this.ui.cine('');
     this.ui.fade(0);
@@ -382,7 +438,7 @@ export class Game {
       }
       const eff = pumpEff(p.t, lift, e);
       p.eff = eff;
-      p.st = eff < 0.35 ? 'weak' : 'ok';
+      p.st = eff <= 0.01 ? 'dead' : eff < 0.35 ? 'weak' : 'ok';
       pump += PUMPS[p.t].flow * e.hose * eff;
     }
     let helper = 0;
@@ -443,8 +499,10 @@ export class Game {
   }
   spaceFree(x, z, t, self) {
     for (const q of this.s.pumps) {
-      if (q === self || q.crawl) continue;
-      if (Math.hypot(q.x - x, q.z - z) < (PUMP_SIZE[t] + PUMP_SIZE[q.t]) * 0.85) return false;
+      if (q === self) continue;
+      // a pump on its way somewhere counts as being at its destination
+      const [qx, qz] = q.crawl ? q.crawl.path[q.crawl.path.length - 1] : [q.x, q.z];
+      if (Math.hypot(qx - x, qz - z) < (PUMP_SIZE[t] + PUMP_SIZE[q.t]) * 0.85) return false;
     }
     return true;
   }
@@ -466,6 +524,7 @@ export class Game {
     }
     if (!path.length) { p.noPath = this.level; return; }
     if (!ok && this.level - T.H[k] < ECON.minPumpDepth) { p.noPath = this.level; return; }
+    if (!ok) { const [lx, lz] = path[path.length - 1]; if (!this.spaceFree(lx, lz, p.t, p)) { p.noPath = this.level; return; } }
     if (offline) { const [x, z] = path[path.length - 1]; p.x = x; p.z = z; }
     else { p.crawl = { path, i: 0 }; p.st = 'crawl'; }
   }
@@ -793,6 +852,7 @@ export class Game {
     const consider = (t, a) => { if (t >= 0 && (!best || t < best.t)) best = { t, ...a }; };
     consider(rayHit(o, d, this.tablePos.x, this.tablePos.y, this.tablePos.z, 0.75), { kind: 'table', max: 3.8 });
     consider(rayHit(o, d, this.troughPos.x, this.troughPos.y, this.troughPos.z, 1.7), { kind: 'trough', max: 4.5 });
+    consider(rayHit(o, d, this.truckPos.x, this.truckPos.y, this.truckPos.z, 2.3), { kind: 'truck', max: 5 });
     for (const p of s.pumps) {
       const r = PUMP_SIZE[p.t] * 0.9 + 0.25, oo = this.pumpObjs.get(p.id);
       if (!oo) continue;
@@ -880,6 +940,7 @@ export class Game {
       return;
     }
     if (a.kind === 'table') { this.openShop(); return; }
+    if (a.kind === 'truck') { this.hooks.openMenu && this.hooks.openMenu('travel'); return; }
     if (a.kind === 'waterfar') { this.ui.toast('Too far to reach. Get closer or aim lower at the water.'); return; }
     if (a.kind === 'place') {
       if (a.none) { this.ui.toast('Aim at the water to place the pump.'); return; }
@@ -894,7 +955,7 @@ export class Game {
         s.springs[i] = 2; s.caps[i] = 0; s.slot = 'c';
         this.springObjs[i].cap.visible = true;
         this.audio.play('cap');
-        this.ui.toast(`${SPRINGS[i].name} capped. Hollowmere stops refilling from it.`, 'good');
+        this.ui.toast(`${SPRINGS[i].name} capped. ${this.site.short} stops refilling from it.`, 'good');
         this.save();
       } else this.ui.toast(`Buy a cap for the ${SPRINGS[i].name} in the catalog's Springs page.`);
       return;
@@ -907,6 +968,7 @@ export class Game {
     const a = this.aim, s = this.s;
     if (!a) return;
     if (a.kind === 'table') { this.openShop(); return; }
+    if (a.kind === 'truck') { this.hooks.openMenu && this.hooks.openMenu('travel'); return; }
     if (a.kind === 'pump') { this.pickUpPump(a.p); return; }
     if (a.kind === 'relic') { this.takeRelic(a.ro); return; }
     if (a.kind === 'junk') { this.takeJunk(a.jo); return; }
@@ -942,12 +1004,12 @@ export class Game {
     while (k < JUNK_PAY.length - 2 && JUNK_PAY[k + 1][0] < depth) k++;
     const [d0, p0] = JUNK_PAY[k], [d1, p1] = JUNK_PAY[k + 1];
     const f = Math.max(0, Math.min(1, (depth - d0) / (d1 - d0)));
-    const pay = Math.exp(Math.log(p0) + (Math.log(p1) - Math.log(p0)) * f) * (1 + 0.5 * s.ngPlus);
+    const pay = Math.exp(Math.log(p0) + (Math.log(p1) - Math.log(p0)) * f) * (1 + 0.5 * s.ngPlus) * this.site.junkMult;
     s.junk.push(j.id);
     s.money += pay; s.stats.earned += pay; s.stats.junk++;
     jo.obj.visible = false;
     this.audio.play('coin');
-    this.ui.toast(`Cleaned up ${JUNK_NAME[j.kind] || 'some junk'}. Dryburg's scrapyard pays ${fmtMoney(pay)}.`);
+    this.ui.toast(`Cleaned up ${JUNK_NAME[j.kind] || 'some junk'}. ${this.site.town}'s scrapyard pays ${fmtMoney(pay)}.`);
     this.ui.flashMoney();
     this.save();
   }
@@ -1005,14 +1067,15 @@ export class Game {
       const n = s.helpers, full = n >= e.helperMax;
       const nw = this.L.nearestWater(this.level), ht = helperTrip(Math.max(0, nw.d - REACH) + 1.5, e);
       out.push({ key: 'h', icon: icon('person', 0x3d7fb0), name: full ? 'Your crew is complete' : `Hire ${HELPERS.names[n % HELPERS.names.length]}`, sub: `${n} / ${e.helperMax} hired`,
-        desc: 'A Dryburg local who carries water from the lake to the trough, all day, every day. Pay is a sandwich and your gratitude.',
+        desc: 'A local who carries water from the lake to the trough, all day, every day, wherever you take them. Pay is a sandwich and your gratitude.',
         stats: `Each carries ${HELPERS.levels[e.helperLvl].cap} L a trip · about ${fmtRate(ht.cap / ht.time)} L/s right now (trips get longer as the shore moves)`,
         cost: full ? 0 : helperCost(n), state: full ? 'owned' : 'buy', ownedText: 'Full crew' });
       this.upgradeItems('crew', out);
     } else if (tab === 'pumps') {
       const lift = liftAt(this.level);
       PUMPS.forEach((pm, t) => {
-        const locked = t > 0 && s.pumpsBought[t - 1] < 2;
+        const locked = !pumpUnlocked(s, t);
+        if (locked && pm.site && !siteUnlocked(s, pm.site)) return;   // don't spoil pumps from places you haven't reached
         out.push({ key: 'p:' + t, icon: icon('pump', pm.color), name: pm.name, sub: `${s.pumpsBought[t]} bought`, desc: pm.desc,
           stats: `${fmtRate(pm.flow * e.hose)} L/s · lifts ${pm.lift + e.lift} m · power at today's depth: ${Math.round(pumpEff(t, lift, e) * 100)}%`,
           cost: pumpCost(t, s.pumpsBought[t]), state: locked ? 'locked' : 'buy', req: locked ? `Buy two ${PUMPS[t - 1].name}s first` : '' });
@@ -1032,6 +1095,8 @@ export class Game {
     const s = this.s;
     for (const u of UPGRADES) {
       if (u.cat !== cat) continue;
+      if (u.at && u.at !== this.site.id) continue;                       // another place's local business
+      if (u.req && u.req.site && !siteUnlocked(s, u.req.site)) continue;  // no spoilers for places you haven't reached
       const owned = !!s.up[u.id], ok = unlocked(u, s);
       out.push({ key: 'u:' + u.id, icon: icon(UP_ICON[u.id] || 'market'), name: u.name, desc: u.desc, cost: u.cost,
         state: owned ? 'owned' : ok ? 'buy' : 'locked', req: !owned && !ok ? reqText(u) : '' });
@@ -1051,7 +1116,7 @@ export class Game {
       done = () => { const nm = HELPERS.names[s.helpers % HELPERS.names.length]; s.helpers++; this.syncHelpers(); this.ui.toast(`${nm} joined the crew!`, 'good'); };
     } else if (kind === 'p') {
       const t = +arg;
-      if (t > 0 && s.pumpsBought[t - 1] < 2) return false;
+      if (!PUMPS[t] || !pumpUnlocked(s, t)) return false;
       cost = pumpCost(t, s.pumpsBought[t]);
       done = () => {
         s.pumpsBought[t]++;
@@ -1069,7 +1134,7 @@ export class Game {
         s.up[arg] = 1;
         this.e = effects(s);
         this.ui.toast(`${u.name}: done!`, 'good');
-        if (arg.startsWith('market')) this.refreshTroughSign();
+        if (UP[arg].effect.price) this.refreshTroughSign();
         if (arg === 'bottle1' && !s.msgs.bottling) { s.msgs.bottling = 1; this.say('bottling'); }
         if (arg === 'phone') this.ui.toast('Press B anywhere to open the catalog.');
         if (arg === 'headlamp') this.ui.toast('Press F to switch the headlamp on and off.');
@@ -1097,7 +1162,9 @@ export class Game {
     return RELICS.map((r, i) => {
       const found = this.s.relics.includes(r.id);
       const y = this.L.relics[i].y;
-      const hint = r.island ? "Somewhere on the island. Grandpa's favourite spot." : r.crater ? `Deep in the Hollow, about ${Math.round(-y)} m down.` : `On the lakebed, about ${(-y).toFixed(1)} m down.`;
+      const pitName = (this.site.labels.find((l) => l.at === 'pit') || { text: 'the pit' }).text;
+      const isle = (this.site.labels.find((l) => l.at === 'island') || { text: 'the island' }).text;
+      const hint = r.island ? `Out on ${isle}.` : r.crater ? `Deep in ${pitName.startsWith('The') ? pitName.replace('The', 'the') : pitName}, about ${Math.round(-y)} m down.` : `On the bottom, about ${(-y).toFixed(1)} m down.`;
       return { found, name: r.name, lore: r.lore, reward: r.reward * (1 + 0.5 * this.s.ngPlus), hype: r.hype, hint };
     });
   }
@@ -1118,18 +1185,26 @@ export class Game {
     const s = this.s, st = s.stats;
     const h = Math.floor(st.play / 3600), m = Math.floor((st.play % 3600) / 60);
     return [
-      ['Time on the lake', `${h}h ${m}m`], ['Days passed', s.day], ['Money earned', fmtMoney(st.earned)],
+      ['Time playing', `${h}h ${m}m`], ['Days passed', s.day], ['Money earned', fmtMoney(st.earned)],
       ['Water you carried', fmtL(st.hand)], ['Water your crew carried', fmtL(st.helped)], ['Water pumped', fmtL(st.pumped)],
-      ['Discoveries', `${s.relics.length} / ${RELICS.length}`], ['Junk cleaned up', `${st.junk} / ${this.L.junk.length}`], ['Hype', '+' + Math.round(s.hype * 100) + '%'],
+      [`Discoveries here`, `${s.relics.length} / ${RELICS.length}`], ['Discoveries everywhere', relicCount(s)], ['Junk cleaned up', st.junk], ['Hype', '+' + Math.round(s.hype * 100) + '%'],
+      ['Places drained', SITES.filter((x) => siteEnded(s, x.id)).length + ' / ' + SITES.length],
       ['Pumps bought', s.pumpsBought.reduce((a, b) => a + b, 0)], ['Crew', s.helpers], ['Distance walked', fmtBig(this.player.walked + (st.walkedBase || 0)) + ' m'],
     ].concat(s.ngPlus ? [['New Game+', s.ngPlus]] : []);
   }
   mapMarks() {
     const s = this.s, out = [];
     out.push({ kind: 'label', x: this.L.cabin.x, z: this.L.cabin.z + 8, text: 'Cabin' });
-    out.push({ kind: 'label', x: this.L.tank.x, z: this.L.tank.z + 7, text: 'Co-op' });
-    out.push({ kind: 'label', x: ISLAND.x, z: ISLAND.z - 8, text: 'Island' });
-    if (this.level < -9) out.push({ kind: 'label', x: CRATER.x, z: CRATER.z, text: 'The Hollow' });
+    out.push({ kind: 'label', x: this.L.tank.x, z: this.L.tank.z + 7, text: 'Depot' });
+    out.push({ kind: 'label', x: this.L.truck.x + 6, z: this.L.truck.z + 4, text: 'Truck' });
+    const T = this.T;
+    for (const lb of this.site.labels) {
+      if (lb.below !== undefined && this.level > lb.below) continue;
+      if (lb.at === 'island' && T.island) out.push({ kind: 'label', x: T.island.x, z: T.island.z + (lb.dz || 0), text: lb.text });
+      if (lb.at === 'pit') out.push({ kind: 'label', x: T.pit.x, z: T.pit.z, text: lb.text });
+      const rp = lb.at === 'rampA' ? T.ramps[0] : lb.at === 'rampB' ? T.ramps[1] : null;
+      if (rp) out.push({ kind: 'label', x: rp.x0 + (rp.x1 - rp.x0) * 0.18, z: rp.z0 + (rp.z1 - rp.z0) * 0.18, text: lb.text });
+    }
     this.relicObjs.forEach((ro) => {
       if (s.relics.includes(ro.def.id)) return;
       const near = ro.def.revealAt !== undefined ? this.level <= ro.def.revealAt + 0.5 : this.level < ro.pos.y + 1.5;
@@ -1139,14 +1214,20 @@ export class Game {
       if (s.springs[i] === 1) out.push({ kind: 'dot', x: so.pos.x, z: so.pos.z, r: 6, color: '#62cbe8', stroke: '#ff6b5f' });
       if (s.springs[i] === 2) out.push({ kind: 'dot', x: so.pos.x, z: so.pos.z, r: 4, color: '#8aa', stroke: '#333' });
     });
-    for (const p of s.pumps) out.push({ kind: 'dot', x: p.x, z: p.z, r: 3 + p.t * 0.5, color: p.st === 'ok' ? '#86e28f' : p.st === 'dry' ? '#ff6b5f' : '#ffd35c', stroke: '#123' });
+    for (const p of s.pumps) out.push({ kind: 'dot', x: p.x, z: p.z, r: 3 + p.t * 0.5, color: p.st === 'ok' ? '#86e28f' : p.st === 'dry' || p.st === 'dead' ? '#ff6b5f' : '#ffd35c', stroke: '#123' });
     for (const h of this.helperObjs) out.push({ kind: 'dot', x: h.parts.root.position.x, z: h.parts.root.position.z, r: 2.5, color: '#ffb3a1' });
     return out;
   }
 
   // ------------------------------------------------------------------ objectives & messages
-  objectiveDone(id) {
-    const s = this.s, lv = this.level;
+  objectiveDone(o) {
+    const s = this.s, lv = this.level, id = o.id;
+    if (o.level !== undefined) return lv <= o.level;
+    if (o.relic) return s.relics.includes(o.relic);
+    if (o.finale) return s.finale || s.ended;
+    if (o.bottom) return s.ended || !!this.cine;
+    if (o.cap !== undefined) return s.springs[o.cap] === 2;
+    if (o.pumps) return s.pumps.length >= o.pumps || s.ended;
     switch (id) {
       case 'scoop': return s.stats.scoops > 0;
       case 'pour': return s.stats.pours > 0;
@@ -1172,20 +1253,24 @@ export class Game {
     const s = this.s;
     let first = null, newly = false;
     for (const o of OBJECTIVES) {
-      if (!s.done[o.id] && this.objectiveDone(o.id)) { s.done[o.id] = 1; if (!silent) newly = o; }
+      if (!s.done[o.id] && this.objectiveDone(o)) { s.done[o.id] = 1; if (!silent) newly = o; }
       if (!s.done[o.id] && !first) first = o;
     }
     if (newly && !silent) { this.ui.toast('✓ ' + newly.text, 'good'); this.audio.play('goal'); }
-    if (s.ended) this.ui.goal('Hollowmere is full again', 'Mossy is home. Start New Game+ from the pause menu (Esc) whenever you like.', false);
-    else if (first) {
+    if (s.ended) {
+      const nx = this.site.next && SITE[this.site.next];
+      if (nx && !siteEnded(s, nx.id)) this.ui.goal(`Drive to ${nx.name}`, `${this.site.endedGoal[1]} The truck is parked by the cabin: walk up to it and press E.`, false);
+      else if (!this.site.next) this.ui.goal(this.site.endedGoal[0], this.site.endedGoal[1], false);
+      else this.ui.goal(this.site.endedGoal[0], `${this.site.endedGoal[1]} The truck by the cabin can take you anywhere you have been.`, false);
+    } else if (first) {
       let hint = first.hint;
+      if (first.pumps && s.inv.every((n) => !n)) hint = 'Buy one from the catalog on the cabin porch (or with B, if you have the phone).';
       if (first.id === 'earn') hint = `${fmtMoney(Math.min(s.money, 0.6))} of $0.60. ` + hint;
       this.ui.goal(first.text, hint, !!newly);
     } else this.ui.goal('Keep draining', '', false);
     // depth messages
     const lv = this.level;
-    const m = [['cm5', -0.05], ['m1', -1], ['m5', -5], ['plain', -12], ['hollow', -13.5], ['m25', -25]];
-    for (const [k, d] of m) if (!s.msgs[k] && lv <= d) { s.msgs[k] = 1; if (!silent) this.say(k); }
+    for (const [k, d] of this.site.depthMsgs) if (!s.msgs[k] && lv <= d) { s.msgs[k] = 1; if (!silent) this.say(k); }
   }
   say(k) {
     const m = MESSAGES[k];
@@ -1196,13 +1281,13 @@ export class Game {
   onSpring(i) {
     const sp = SPRINGS[i];
     this.audio.play('spring');
-    this.ui.message('Grandpa\'s notebook', `"Careful once she's ${sp.depth} metres down: the ${sp.name.toLowerCase()} wakes up." It's pouring ${sp.inflow} L/s back into the lake. Buy a cap in the catalog (Springs).`);
-    this.ui.toast(`A spring burst open: +${sp.inflow} L/s flowing back in!`, 'bad');
+    this.ui.message(this.site.springWho || 'Grandpa\'s notebook', `"Careful once she's ${sp.depth} metres down: the ${sp.name.toLowerCase()} wakes up." It's pouring ${fmtRate(sp.inflow)} L/s back in. Buy a cap in the catalog (Springs).`);
+    this.ui.toast(`A spring burst open: +${fmtRate(sp.inflow)} L/s flowing back in!`, 'bad');
     this.save();
   }
   onFinale() {
     this.audio.play('hum');
-    this.ui.message('Hollowmere', 'Every pump gurgles, coughs and goes quiet. There is one puddle left, at the very bottom of the Hollow. Something in it is breathing.');
+    this.ui.message(this.site.finaleMsg[0], this.site.finaleMsg[1]);
     this.updateObjectives();
     this.save();
   }
@@ -1211,12 +1296,13 @@ export class Game {
   alerts() {
     const s = this.s, out = [];
     if (s.ended) return out;
-    let dry = 0, weak = 0, crawl = 0;
-    for (const p of s.pumps) { if (p.st === 'dry') dry++; else if (p.st === 'weak') weak++; else if (p.st === 'crawl') crawl++; }
+    let dry = 0, weak = 0, crawl = 0, dead = 0;
+    for (const p of s.pumps) { if (p.st === 'dry') dry++; else if (p.st === 'weak') weak++; else if (p.st === 'crawl') crawl++; else if (p.st === 'dead') dead++; }
+    if (dead && !s.finale) out.push({ text: `${dead} pump${dead > 1 ? 's are' : ' is'} too weak to lift water from this deep (0% power). Pick ${dead > 1 ? 'them' : 'it'} up with E to free the space, or buy boosters.` });
     if (dry && !s.finale) out.push({ text: this.e.crawler ? `${dry} pump${dry > 1 ? 's are' : ' is'} stuck aground (no deeper water nearby)` : `${dry} pump${dry > 1 ? 's are' : ' is'} aground: walk over, press E to pick ${dry > 1 ? 'them' : 'it'} up and place deeper` });
     if (crawl) out.push({ text: `${crawl} pump${crawl > 1 ? 's' : ''} crawling to deeper water`, warn: true });
     if (weak) out.push({ text: `${weak} pump${weak > 1 ? 's' : ''} can barely lift from this depth: better pumps or a booster will help`, warn: true });
-    SPRINGS.forEach((sp, i) => { if (s.springs[i] === 1) out.push({ text: `${sp.name} is refilling the lake: +${sp.inflow} L/s` + (s.caps[i] ? ' (you have its cap)' : '') }); });
+    SPRINGS.forEach((sp, i) => { if (s.springs[i] === 1) out.push({ text: `${sp.name} is refilling it: +${fmtRate(sp.inflow)} L/s` + (s.caps[i] ? ' (you have its cap: click it on the spring)' : ' (cap it from the catalog)') }); });
     return out;
   }
   hud() {
@@ -1228,8 +1314,8 @@ export class Game {
     this.ui.hud({
       money: s.money,
       incomeText: `+${fmtMoney(this.r.inc + mr)}/s` + (s.hype > 0 ? ` · hype +${Math.round(s.hype * 100)}%` : ''),
-      lakeName: s.ended ? 'Hollowmere Lake · full again' : 'Hollowmere Lake', pct: s.ended ? '100% full' : pct, frac: s.ended ? 1 : frac,
-      levelText: s.ended ? 'Mossy is home' : `Water level ${this.level < 0 ? '−' : ''}${Math.abs(this.level).toFixed(2)} m`,
+      lakeName: s.ended ? this.site.endedLake[0] : this.site.name, pct: s.ended ? '100% full' : pct, frac: s.ended ? 1 : frac,
+      levelText: s.ended ? this.site.endedLake[1] : `Water level ${this.level < 0 ? '−' : ''}${Math.abs(this.level).toFixed(2)} m`,
       flowText: s.ended ? '' : net >= 0 ? `−${fmtRate(net)} L/s` : `+${fmtRate(-net)} L/s rising`, rising: net < -1e-6,
       carryName: c.name, carryText: `${fmtL(s.carried)} / ${fmtL(c.cap)}`, carryFrac: s.carried / c.cap,
       day: s.day, time: `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`,
@@ -1245,9 +1331,10 @@ export class Game {
       case 'water': return s.carried >= c.cap - 1e-6 ? `Full<small>Pour it into the Co-op trough</small>` : `<b>Click</b> to scoop<small>${c.name} · ${fmtL(c.cap)}</small>`;
       case 'waterfar': return `<small>Get closer or aim lower to scoop</small>`;
       case 'trough': return s.carried > 0 ? `<b>Click</b> to pour ${fmtL(s.carried)} · ${fmtMoney(s.carried * price(this.e))}` : `Co-op trough<small>Bring lake water here</small>`;
-      case 'table': return '<b>E</b> Open the Hollowmere Supply catalog';
+      case 'table': return `<b>E</b> Open the ${this.site.supply} catalog`;
+      case 'truck': return '<b>E</b> Drive somewhere else<small>Your pumps and crew come with you</small>';
       case 'pump': {
-        const st = a.p.st === 'ok' ? `working · ${Math.round((a.p.eff || 0) * 100)}% power` : a.p.st === 'weak' ? `struggling · ${Math.round((a.p.eff || 0) * 100)}% power` : a.p.st === 'crawl' ? 'crawling' : 'aground';
+        const st = a.p.st === 'ok' ? `working · ${Math.round((a.p.eff || 0) * 100)}% power` : a.p.st === 'weak' ? `struggling · ${Math.round((a.p.eff || 0) * 100)}% power` : a.p.st === 'dead' ? 'too weak for this depth' : a.p.st === 'crawl' ? 'crawling' : 'aground';
         return `<b>E</b> Pick up ${PUMPS[a.p.t].name}<small>${st}</small>`;
       }
       case 'relic': return this.relicReachable(a.ro) ? `<b>E</b> ${a.ro.def.set ? 'Examine' : 'Pick up'}: something interesting` : `Something's down there<small>${a.ro.def.revealAt !== undefined ? 'Out on the island. Lower the lake to walk over.' : 'Too deep to reach yet'}</small>`;
@@ -1350,6 +1437,15 @@ export class Game {
         else fx.emit(so.pos.x + (Math.random() - 0.5) * 0.5, so.pos.y + 0.2, so.pos.z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 1.2, 3 + Math.random() * 2.5, (Math.random() - 0.5) * 1.2, 1.1, 0.16, 0.8, 0.92, 1, 0.85, -9.8);
       }
     });
+    // the hot spring steams once the quarry has filled back up
+    if (this.site.finale.kind === 'drill' && s.ended) {
+      for (let k = 0; k < 2; k++) {
+        const a = Math.random() * PI * 2, r = 6 + Math.random() * 50;
+        const x = pl.x + Math.cos(a) * r, z = pl.z + Math.sin(a) * r;
+        if (this.level - this.T.heightAt(x, z) < 0.5) continue;
+        fx.emit(x, this.level + 0.1, z, 0.2, 0.7 + Math.random() * 0.6, 0, 4, 1.1, 0.94, 0.95, 0.96, 0.22, 0.15, 1.2, 0.2);
+      }
+    }
     // glints on things you can reach now
     for (const ro of this.relicObjs) {
       if (s.relics.includes(ro.def.id) || !this.relicReachable(ro)) continue;
@@ -1361,27 +1457,45 @@ export class Game {
     for (const ro of this.relicObjs) if (ro.obj.userData.spin) ro.obj.userData.spin.rotation.y += dt * 4;
   }
 
-  // ------------------------------------------------------------------ the creature, the teaser and the ending
-  updateCreature(dt) {
-    const c = this.creature, s = this.s;
-    if (!this.cine && !s.ended) {
-      c.blink = 1; c.raise = 0;
-      poseCreature(c, 0, this.time);
-      c.root.position.y = this.L.creature.y - 0.25 + Math.sin(this.time * 0.5) * 0.04;
+  // ------------------------------------------------------------------ the finale piece, the teaser and the endings
+  resetFinalePiece() {
+    const L = this.L, k = this.site.finale.kind;
+    if (this.creature) {
+      const c = this.creature;
+      c.root.position.set(L.creature.x, L.creature.y - 0.25, L.creature.z);
+      c.root.rotation.y = yawTo(Math.cos(this.T.pit.ramp), Math.sin(this.T.pit.ramp));
+      c.raise = 0; c.blink = 1;
+      c.root.visible = true;
     }
-    if (s.ended && !this.cine) {
-      // she swims lazy circles around the lake
+    if (this.drill) { this.drill.userData.string.position.y = 0; this.drill.visible = true; }
+    if (this.ice) {
+      this.ice.visible = true;
+      for (const p of this.ice.userData.pieces) { p.m.position.copy(p.m.userData.home || (p.m.userData.home = p.m.position.clone())); p.m.visible = true; }
+    }
+    if (k === 'thaw' && this.creature) this.creature.root.position.y = L.creature.y + 0.4;
+  }
+
+  updateCreature(dt) {
+    const c = this.creature, s = this.s, kind = this.site.finale.kind;
+    if (c && !this.cine && !s.ended) {
+      c.blink = 1; c.raise = 0;
+      poseCreature(c, 0, kind === 'thaw' ? 0 : this.time);
+      c.root.position.y = this.L.creature.y + (kind === 'thaw' ? 0.4 : -0.25 + Math.sin(this.time * 0.5) * 0.04);
+    }
+    if (c && s.ended && !this.cine) {
+      // she swims lazy circles around the water
       const a = this.time * 0.035;
-      const x = Math.cos(a) * 48, z = -12 + Math.sin(a) * 40;
-      c.root.position.set(x, L0 - 1.25, z);
+      const R = kind === 'thaw' ? [70, 40, 0] : [48, 40, -12];
+      const x = Math.cos(a) * R[0], z = R[2] + Math.sin(a) * R[1];
+      c.root.position.set(x, L0 - (kind === 'thaw' ? 1.8 : 1.25), z);
       c.root.rotation.y = yawTo(-Math.sin(a), Math.cos(a));
       c.blink = Math.sin(this.time * 0.7) > 0.97 ? 1 : 0;
       poseCreature(c, 0.9, this.time, Math.sin(this.time * 0.2) * 0.5);
     }
-    // the night visitor
+    // the night visitor at Hollowmere
     const T = this.teaser, tc = this.teaserC;
     const night = this.world.night || 0;
-    if (!T.on) {
+    if (tc && !T.on) {
       tc.root.visible = false;
       if (night > 0.75 && !s.ended && !s.finale && this.level > -8 && !this.cine) {
         T.next -= dt;
@@ -1403,7 +1517,7 @@ export class Game {
           }
         }
       }
-    } else {
+    } else if (tc) {
       T.t += dt;
       tc.root.visible = true;
       const up = T.t < 4 ? ease(T.t / 4) : T.t < 11 ? 1 : 1 - ease((T.t - 11) / 4);
@@ -1411,10 +1525,10 @@ export class Game {
       poseCreature(tc, up, this.time, Math.sin(T.t * 0.4) * 0.6);
       if (T.t > 15) { T.on = false; tc.root.visible = false; }
     }
-    // during the finale, start the ending when you get close
+    // the finale starts when you walk up to it
     if (this.playing && s.finale && !s.ended && !this.cine) {
       const d = Math.hypot(this.player.pos.x - this.L.creature.x, this.player.pos.z - this.L.creature.z);
-      if (d < 17) this.startCine();
+      if (d < (kind === 'mossy' ? 17 : 20)) this.startCine();
     }
   }
 
@@ -1422,7 +1536,10 @@ export class Game {
     this.cine = { stage: 0, t: 0 };
     this.anim = null;
     this.audio.play('hum');
-    this.ui.cine('The last puddle shivers. Under the moss, something enormous takes a long, slow breath.');
+    const kind = this.site.finale.kind;
+    this.ui.cine(kind === 'drill' ? 'Steam hisses up around Big Bertha. The rock under your boots is warm, and it is humming.'
+      : kind === 'thaw' ? 'A wall of blue ice fills the glacier heart. Inside it, something enormous is curled up like a sleeping cat.'
+        : 'The last puddle shivers. Under the moss, something enormous takes a long, slow breath.');
     this.updateObjectives();
   }
   lookAt(x, y, z, k) {
@@ -1434,14 +1551,31 @@ export class Game {
     while (dyaw < -PI) dyaw += PI * 2;
     pl.yaw += dyaw * k; pl.pitch += (pitch - pl.pitch) * k;
   }
+  cineFocus() {
+    const v = new THREE.Vector3();
+    if (this.creature) this.creature.head.getWorldPosition(v);
+    else if (this.drill) { v.copy(this.drill.position); v.y += 3.5; }
+    return v;
+  }
   updateCine(dt) {
-    const C = this.cine, c = this.creature, pl = this.player, s = this.s;
+    const C = this.cine, pl = this.player;
     C.t += dt;
-    const head = new THREE.Vector3();
-    c.head.getWorldPosition(head);
+    const kind = this.site.finale.kind;
+    const head = this.cineFocus();
+    const hold = (k = 2) => { this.lookAt(head.x, head.y, head.z, Math.min(1, dt * k)); pl.update(dt, {}, { level: this.level, wade: this.e.wade, frozen: true, speedMul: 1 }); };
+    if (C.stage === 3) { this.updateRefill(dt, head); return; }
+    if (C.stage === 4) {
+      if (C.t > 1.5 && !C.moved) { C.moved = true; this.finishEnding(); }
+      return;
+    }
+    if (kind === 'mossy') this.cineMossy(dt, C, head, hold);
+    else if (kind === 'drill') this.cineDrill(dt, C, head, hold);
+    else this.cineThaw(dt, C, head, hold);
+  }
+  cineMossy(dt, C, head, hold) {
+    const c = this.creature, pl = this.player;
     if (C.stage === 0) {
-      pl.update(dt, {}, { level: this.level, wade: this.e.wade, frozen: true, speedMul: 1 });
-      this.lookAt(head.x, head.y, head.z, Math.min(1, dt * 1.5));
+      hold(1.5);
       c.blink = C.t < 2 ? 1 : C.t < 2.3 ? 0 : C.t < 2.5 ? 1 : 0;
       c.raise = ease((C.t - 2.5) / 3.5);
       poseCreature(c, c.raise, this.time, Math.max(0, C.t - 6) * 0.05);
@@ -1461,24 +1595,16 @@ Love, Grandpa Ned"</div>`, [{ text: 'Pour the last drop from Grandpa\'s mug', fn
       }
       return;
     }
-    if (C.stage === 1) {
-      poseCreature(c, 1, this.time, 0);
-      this.lookAt(head.x, head.y, head.z, Math.min(1, dt * 2));
-      pl.update(dt, {}, { level: this.level, wade: this.e.wade, frozen: true, speedMul: 1 });
-      return;
-    }
+    if (C.stage === 1) { poseCreature(c, 1, this.time, 0); hold(); return; }
     if (C.stage === 2) {
-      this.lookAt(head.x, head.y, head.z, Math.min(1, dt * 2));
-      pl.update(dt, {}, { level: this.level, wade: this.e.wade, frozen: true, speedMul: 1 });
+      hold();
       if (C.t < 1.4) {
-        const cam = this.world.camera.position;
-        const f = Math.random();
+        const cam = this.world.camera.position, f = Math.random();
         this.world.fx.emit(cam.x + (head.x - cam.x) * 0.15, cam.y - 0.3, cam.z + (head.z - cam.z) * 0.15, (head.x - cam.x) * 0.55, 2.5 + f, (head.z - cam.z) * 0.55, 1.1, 0.1, 0.75, 0.9, 1, 0.9, -7);
       }
-      const sneeze = C.t > 2.2;
       poseCreature(c, 1, this.time, 0);
       if (C.t > 1.6 && C.t < 2.2) c.head.rotation.x -= (C.t - 1.6) * 0.8;
-      if (sneeze && !C.sneezed) {
+      if (C.t > 2.2 && !C.sneezed) {
         C.sneezed = true;
         this.audio.play('sneeze');
         pl.shake = 1.4;
@@ -1488,45 +1614,146 @@ Love, Grandpa Ned"</div>`, [{ text: 'Pour the last drop from Grandpa\'s mug', fn
         }
         this.ui.cine('<b>AH... AH... AAH-CHOO!</b><br>Every pump on Hollowmere coughs, rattles... and starts running backwards.');
       }
-      if (C.t > 4.5) { C.stage = 3; C.t = 0; C.w0 = s.water; C.fw = 0; }
+      if (C.t > 4.5) this.beginRefill(['Hollowmere fills back up. Mossy swims up with it, humming.', 'Up on the shore, Dryburg sets off every firework it owns.']);
+    }
+  }
+  cineDrill(dt, C, head, hold) {
+    const d = this.drill, pl = this.player;
+    const steam = (n, power) => {
+      for (let k = 0; k < n; k++) {
+        const a = Math.random() * PI * 2, r = Math.random() * 2;
+        this.world.fx.emit(d.position.x + Math.cos(a) * r, d.position.y + 0.3, d.position.z + Math.sin(a) * r, (Math.random() - 0.5) * 0.8, power * (1 + Math.random()), (Math.random() - 0.5) * 0.8, 2.5, 0.5, 0.92, 0.94, 0.95, 0.5, 0.4, 1.2, 0.3);
+      }
+    };
+    if (C.stage === 0) {
+      hold(1.5);
+      if (Math.random() < 0.5) steam(1, 1.2);
+      if (C.t > 4 && !C.said) { C.said = true; this.ui.cine('Big Bertha, the drill that flooded Cinder Quarry in 1931. Its bit is still jammed deep in the rock, and something underneath is warm.'); }
+      if (C.t > 8.5) {
+        C.stage = 1;
+        this.hooks.unlock && this.hooks.unlock();
+        this.ui.cine(`<div class="note">A tin is wired to the lever. Inside, a note in pencil:
+
+"Ned, if you ever get down here: don't pull this lever.
+
+...Unless you want Ashby to have the warmest water in the world. The drill hit a hot spring, deep down, and it's been trying to come up ever since. Pull Bertha out and let it.
+
+I kept a map of where your little friend came from. It's somewhere down here, on brass. Find it.
+
+Ida Ash, Foreman, 1958"</div>`, [{ text: 'Pull Big Bertha\'s lever', fn: () => this.pourLastDrop() }]);
+      }
       return;
     }
-    if (C.stage === 3) {
-      // the lake refills
-      const D = 30;
-      const f = ease(C.t / D);
-      s.tod += (0.8 - s.tod) * Math.min(1, dt * 0.08);
-      s.water = C.w0 + (V - C.w0) * f;
-      this.level = this.T.levelForFrac(s.water / V);
-      const cam = this.world.camera;
-      const ground = pl.groundAt(pl.pos.x, pl.pos.z);
-      pl.pos.y = Math.max(ground, this.level - 1.3);
-      pl.update(dt, {}, { level: this.level, wade: 99, frozen: true, speedMul: 1 });
-      if (this.level - ground > 1.3) cam.position.y = this.level + 0.45 + Math.sin(this.time * 1.3) * 0.08;
+    if (C.stage === 1) { hold(); if (Math.random() < 0.3) steam(1, 1.2); return; }
+    if (C.stage === 2) {
+      hold();
+      pl.shake = Math.max(pl.shake || 0, 0.35);
+      const str = d.userData.string;
+      str.position.y = Math.min(9, ease(C.t / 4) * 9);
+      steam(4, 3 + C.t);
+      if (C.t > 0.4 && !C.groan) { C.groan = true; this.audio.play('hum'); this.ui.cine('<b>GRRRRRNNK.</b><br>Big Bertha shudders, and the whole drill string slides up out of the rock.'); }
+      if (C.t > 3.2 && !C.burst) {
+        C.burst = true;
+        this.audio.play('splash'); pl.shake = 1.4;
+        for (let k = 0; k < 220; k++) {
+          const a = Math.random() * PI * 2, sp = 1 + Math.random() * 4;
+          this.world.fx.emit(d.position.x, d.position.y + 0.5, d.position.z, Math.cos(a) * sp, 8 + Math.random() * 10, Math.sin(a) * sp, 2 + Math.random(), 0.3, 0.85, 0.93, 0.98, 0.9, -9.8);
+        }
+      }
+      if (C.t > 5) this.beginRefill(['Hot water pours up from deep below. Cinder Quarry fills, steaming, in minutes.', 'Ashby comes down to the rim in bathrobes and sets off every firework it owns.']);
+    }
+  }
+  cineThaw(dt, C, head, hold) {
+    const c = this.creature, pl = this.player, ice = this.ice;
+    if (C.stage === 0) {
+      hold(1.2);
+      if (C.t > 4 && !C.said) { C.said = true; this.ui.cine('She looks exactly like Mossy, only far, far bigger. Frost on her eyelids. Breathing once a minute.'); }
+      if (C.t > 8.5) {
+        C.stage = 1;
+        this.hooks.unlock && this.hooks.unlock();
+        this.ui.cine(`<div class="note">The last page of Grandpa's first notebook, 1958:
+
+"Her mother is asleep in the ice and I can't wake her. I tried fire, I tried shouting, I tried a pickaxe. Nothing.
+
+If anybody ever finds a way, it won't be a machine. It'll be something warm, from home.
+
+I'm taking the little one down the valley, to Hollowmere. I'll look after her. Somebody should."</div>`, [{ text: 'Pour Grandpa\'s mug of Hollowmere water over the ice', fn: () => this.pourLastDrop() }]);
+      }
+      return;
+    }
+    if (C.stage === 1) { hold(); return; }
+    if (C.stage === 2) {
+      hold();
+      if (C.t > 1.2 && !C.crack) {
+        C.crack = true;
+        this.audio.play('splash'); pl.shake = 1.6;
+        this.ui.cine('The ice creaks. Cracks. Then bursts.');
+        for (const p of ice.userData.pieces) {
+          const dir = new THREE.Vector3(p.m.position.x, 0, p.m.position.z).normalize();
+          p.v.set(dir.x * (4 + Math.random() * 4), 5 + Math.random() * 4, dir.z * (4 + Math.random() * 4));
+        }
+        for (let k = 0; k < 200; k++) {
+          const a = Math.random() * PI * 2, sp = 2 + Math.random() * 9;
+          this.world.glow.emit(ice.position.x, ice.position.y + 3, ice.position.z, Math.cos(a) * sp, 2 + Math.random() * 8, Math.sin(a) * sp, 1.6, 0.35, 0.7, 0.9, 1, 1, -6, -0.2, 0.5);
+        }
+      }
+      if (C.crack) {
+        for (const p of ice.userData.pieces) {
+          p.v.y -= 14 * dt;
+          p.m.position.addScaledVector(p.v, dt / ice.scale.x);
+          p.m.rotation.x += dt * 1.5; p.m.rotation.z += dt;
+          if (p.m.position.y < -6) p.m.visible = false;
+        }
+        c.blink = C.t < 2.6 ? 1 : C.t < 2.9 ? 0 : C.t < 3.1 ? 1 : 0;
+        c.raise = ease((C.t - 2.4) / 3);
+        poseCreature(c, c.raise, this.time, 0);
+      }
+      if (C.t > 4.2 && !C.sang) { C.sang = true; this.audio.play('hum'); this.ui.cine('She lifts her head, blinks at you, and sings one long, low note that echoes all the way down the valley.'); }
+      if (C.t > 8) this.beginRefill(['The glacier melts into the tarn, and she rises with it.', 'Far down the valley, in Hollowmere, Mossy sings back. Hightop sets off every firework it owns.']);
+    }
+  }
+  beginRefill(lines) {
+    const C = this.cine;
+    C.stage = 3; C.t = 0; C.w0 = this.s.water; C.fw = 0; C.lines = lines;
+    this.ui.cine('');
+  }
+  updateRefill(dt, head) {
+    const C = this.cine, s = this.s, pl = this.player, kind = this.site.finale.kind;
+    const D = 30;
+    const f = ease(C.t / D);
+    s.tod += (0.8 - s.tod) * Math.min(1, dt * 0.08);
+    s.water = C.w0 + (V - C.w0) * f;
+    this.level = this.T.levelForFrac(s.water / V);
+    const cam = this.world.camera;
+    const ground = pl.groundAt(pl.pos.x, pl.pos.z);
+    pl.pos.y = Math.max(ground, this.level - 1.3);
+    pl.update(dt, {}, { level: this.level, wade: 99, frozen: true, speedMul: 1 });
+    if (this.level - ground > 1.3) cam.position.y = this.level + 0.45 + Math.sin(this.time * 1.3) * 0.08;
+    const c = this.creature;
+    if (c) {
       // she rises with the water and swims a slow circle
       const a = C.t * 0.12;
       const cx = this.L.creature.x + Math.cos(a) * Math.min(30, C.t * 1.5), cz = this.L.creature.z + Math.sin(a) * Math.min(30, C.t * 1.5);
-      c.root.position.set(cx, Math.max(this.L.creature.y - 0.25, this.level - 1.25), cz);
+      c.root.position.set(cx, Math.max(this.L.creature.y - 0.25, this.level - (kind === 'thaw' ? 1.8 : 1.25)), cz);
       c.root.rotation.y = yawTo(-Math.sin(a), Math.cos(a));
       poseCreature(c, 1, this.time, Math.sin(C.t * 0.5) * 0.4);
       c.head.getWorldPosition(head);
-      this.lookAt(head.x, head.y, head.z, Math.min(1, dt * 1.2));
-      if (C.t > 3 && !C.said2) { C.said2 = true; this.ui.cine('Hollowmere fills back up. Mossy swims up with it, humming.'); }
-      if (C.t > 14) {
-        C.fw -= dt;
-        if (C.fw <= 0) { C.fw = 0.45 + Math.random() * 0.5; this.firework(); }
-        if (!C.said3) { C.said3 = true; this.ui.cine('Up on the shore, Dryburg sets off every firework it owns.'); }
+    } else {
+      head.set(this.L.creature.x, this.level + 2, this.L.creature.z);
+      // steam off the rising hot water
+      for (let k = 0; k < 3; k++) {
+        const a = Math.random() * PI * 2, r = Math.random() * 40;
+        this.world.fx.emit(head.x + Math.cos(a) * r, this.level + 0.1, head.z + Math.sin(a) * r, 0, 1 + Math.random(), 0, 3, 0.8, 0.94, 0.95, 0.96, 0.35, 0.3, 1.5, 0.3);
       }
-      if (C.t >= D + 3) { C.stage = 4; C.t = 0; this.ui.fade(1); this.ui.cine(''); }
-      return;
     }
-    if (C.stage === 4) {
+    this.lookAt(head.x, head.y, head.z, Math.min(1, dt * 1.2));
+    if (C.t > 3 && !C.said2) { C.said2 = true; this.ui.cine(C.lines[0]); }
+    if (C.t > 14) {
       C.fw -= dt;
-      if (C.t > 1.5 && !C.moved) {
-        C.moved = true;
-        this.finishEnding();
-      }
+      if (C.fw <= 0) { C.fw = 0.45 + Math.random() * 0.5; this.firework(); }
+      if (!C.said3) { C.said3 = true; this.ui.cine(C.lines[1]); }
     }
+    if (C.t >= D + 3) { C.stage = 4; C.t = 0; this.ui.fade(1); this.ui.cine(''); }
   }
   firework() {
     const g = this.world.glow;
@@ -1539,47 +1766,97 @@ Love, Grandpa Ned"</div>`, [{ text: 'Pour the last drop from Grandpa\'s mug', fn
     }
     this.audio.play('pop');
   }
+  // the ending's button: pour the drop, pull the lever or pour the mug
   pourLastDrop() {
     if (!this.cine || this.cine.stage !== 1) return;
     this.cine.stage = 2; this.cine.t = 0;
     this.ui.cine('');
-    this.anim = { kind: 'pour', t: 0, dur: 1.4, fake: true };
-    this.audio.play('pour');
+    if (this.site.finale.kind !== 'drill') { this.anim = { kind: 'pour', t: 0, dur: 1.4, fake: true }; this.audio.play('pour'); }
+    else this.audio.play('click');
     this.hooks.relock && this.hooks.relock();
   }
   finishEnding() {
     const s = this.s;
     s.ended = true; s.finale = false; s.water = V;
+    if (this.site.next && !s.unlocked.includes(this.site.next)) s.unlocked.push(this.site.next);
     this.level = L0;
     this.enterEpilogue(true);
     this.player.place(this.L.dock.x, this.L.dock.z1 + 3, 0);
     this.cine = null;
     this.ui.fade(0);
+    this.hud();
     this.save();
-    this.hooks.credits && this.hooks.credits(this.creditStats());
+    this.hooks.credits && this.hooks.credits(this.creditStats(), { line: this.site.creditsLine, next: this.site.next ? SITE[this.site.next] : null });
   }
   enterEpilogue(fresh) {
     const s = this.s;
+    // your pumps come back to the truck, ready for the next place
     for (const o of this.pumpObjs.values()) this.removePumpObj(o);
     this.pumpObjs.clear();
-    s.pumps = []; s.inv = [0, 0, 0, 0, 0, 0]; s.caps = [0, 0, 0];
+    for (const p of s.pumps) s.inv[p.t]++;
+    s.pumps = []; s.caps = [0, 0, 0];
     s.water = V; this.level = L0;
-    this.creature.raise = 0.9;
-    if (fresh) this.ui.message('Mayor Pike', 'The Co-op tank overflowed, the pumps are somewhere at the bottom of the lake, and Dryburg has water for the next hundred years. Thank you. And... hello, Mossy.');
+    if (this.creature) this.creature.raise = 0.9;
+    if (this.ice) this.ice.visible = false;
+    if (this.drill) this.drill.userData.string.position.y = 9;
+    if (fresh) {
+      const k = this.site.finale.kind;
+      if (k === 'mossy') this.ui.message('Mayor Pike', 'The Co-op tank overflowed, Dryburg has water for the next hundred years, and somebody fished your pumps out of the lake and loaded them on your truck. Thank you. And... hello, Mossy.');
+      else if (k === 'drill') this.ui.message('Old Mr. Ash', 'A hot spring! Mother was right all along. Your pumps are back on the truck. Oh, and there was a brass map in the drill casing. It\'s pointing at the mountains.');
+      else this.ui.message('Ranger Oksana', 'She\'s awake. She\'s actually awake. And she keeps looking down the valley, towards Hollowmere. I think somebody\'s going to get a visit.');
+    }
     this.updateObjectives(true);
   }
   creditStats() {
     const s = this.s, st = s.stats;
-    const h = Math.floor(st.play / 3600), m = Math.floor((st.play % 3600) / 60);
+    const t = st.play - (s.arrived[this.site.id] || 0);
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
     return [
-      ['Time it took', `${h}h ${m}m`], ['Days on the lake', s.day], ['Money earned', fmtMoney(st.earned)],
-      ['Water moved', fmtL(st.hand + st.helped + st.pumped)], ['Discoveries', `${s.relics.length} / ${RELICS.length}`], ['Pumps bought', s.pumpsBought.reduce((a, b) => a + b, 0)],
+      ['Time it took', `${h}h ${m}m`], ['Days so far', s.day], ['Money earned in total', fmtMoney(st.earned)],
+      ['Discoveries here', `${s.relics.length} / ${RELICS.length}`], ['Places drained', SITES.filter((x) => siteEnded(s, x.id)).length + ' / ' + SITES.length], ['Pumps bought', s.pumpsBought.reduce((a, b) => a + b, 0)],
     ];
+  }
+
+  // ------------------------------------------------------------------ travel
+  travelOptions() {
+    const s = this.s;
+    return SITES.map((site) => {
+      const here = site.id === this.site.id;
+      const open = siteUnlocked(s, site.id);
+      const st = here ? s : s.sites[site.id];
+      const ended = siteEnded(s, site.id);
+      const frac = st ? st.water / site.volume : 1;
+      const status = !open ? site.unlockText : ended ? 'Drained and refilled' : st ? `${(frac * 100).toFixed(frac < 0.1 ? 2 : 1)}% full` : 'Not started yet';
+      return { id: site.id, name: site.name, here, open, ended, status, town: site.town, price: site.priceMult };
+    });
+  }
+  travel(id) {
+    const s = this.s;
+    if (this.cine || id === this.site.id || !siteUnlocked(s, id)) return false;
+    // pumps get packed onto the truck
+    for (const p of s.pumps) s.inv[p.t]++;
+    s.pumps = [];
+    s.carried = 0; s.slot = 'c';
+    const snap = this.snapshot();
+    const here = {};
+    for (const k of SITE_KEYS) here[k] = snap[k];
+    snap.sites[this.site.id] = here;
+    const there = snap.sites[id] || freshSite(id);
+    for (const k of SITE_KEYS) snap[k] = there[k] !== undefined ? there[k] : freshSite(id)[k];
+    delete snap.sites[id];
+    snap.site = id;
+    snap.player = there.player || null;
+    snap.deployOnArrival = true;
+    if (snap.arrived[id] === undefined) snap.arrived[id] = snap.stats.play;
+    this.hooks.travel && this.hooks.travel(snap, SITE[id]);
+    return true;
   }
   newGamePlus() {
     const ng = (this.s.ngPlus || 0) + 1;
     const st = newState(ng);
-    st.seenStory = true;
+    st.intro = true;
+    st.msgs = { ngIntro: 1 };
+    if (this.site.id !== 'hollow') { this.hooks.travel && this.hooks.travel(st, SITE.hollow); return; }
     this.load(st, false);
     this.ui.message('New Game+', `Somehow, Hollowmere is full and Mossy is fast asleep at the bottom again. Water sells for ${50 * ng}% more this time.`);
     this.save();

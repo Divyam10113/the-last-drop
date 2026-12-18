@@ -191,7 +191,16 @@ textarea.save{width:100%;height:90px;background:#0a1d21;color:var(--text);border
 #cine{position:fixed;left:50%;bottom:12vh;transform:translateX(-50%);width:min(640px,92vw);padding:18px 24px;border-radius:14px;background:rgba(6,18,22,.82);border:1px solid var(--line);font-size:18px;line-height:1.5;text-align:center;pointer-events:auto}
 #cine .note{font:600 17px/1.5 var(--slab);color:#f6e7c4;text-align:left;white-space:pre-line}
 #cine .row{display:flex;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap}
-#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 1.2s}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 1.2s;display:grid;place-items:center}
+#fade-text{font:700 30px var(--slab);color:#f1e9d4;letter-spacing:.01em}
+#travel .card{width:min(680px,94vw)}
+#travel .place{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;border-radius:12px;background:rgba(255,255,255,.05);margin:10px 0}
+#travel .place div{display:flex;flex-direction:column;gap:3px}
+#travel .place b{font:700 20px var(--slab)}
+#travel .place span{color:var(--muted);font-size:13.5px}
+#travel .place em{font-style:normal;color:var(--gold);font-size:14px}
+#travel .place.here{outline:2px solid var(--orange)}
+#travel .place.locked{opacity:.55}
 
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:#0b1d21;z-index:50;transition:opacity .6s}
 #loading .in{text-align:center}
@@ -255,7 +264,7 @@ textarea.save{width:100%;height:90px;background:#0a1d21;color:var(--text);border
       <kbd>W A S D</kbd><span>Walk. Hold <b>Shift</b> to run, <b>Space</b> to jump.</span>
       <kbd>Mouse</kbd><span>Look around. Click the game first to capture the mouse. If it won't capture, hold the right mouse button to look.</span>
       <kbd>Left click</kbd><span>Use what you're holding: scoop water, pour it in the trough, place a pump, cap a spring.</span>
-      <kbd>E</kbd><span>Interact: open the catalog, pick things up, pick up a pump.</span>
+      <kbd>E</kbd><span>Interact: open the catalog, pick things up, pick up a pump, get in the truck.</span>
       <kbd>1 – 9 / wheel</kbd><span>Choose a hotbar slot. <b>R</b> turns a pump before you place it.</span>
       <kbd>B</kbd><span>Catalog anywhere (once you buy the phone).</span>
       <kbd>M · Tab</kbd><span>Map · Journal (discoveries, pumps, stats).</span>
@@ -263,7 +272,8 @@ textarea.save{width:100%;height:90px;background:#0a1d21;color:var(--text);border
       <kbd>Esc</kbd><span>Pause, settings and save.</span>
     </div>
     <h3>The plan</h3>
-    <p>Scoop water and pour it into the Co-op trough. Dryburg pays for every litre. Buy bigger containers, hire helpers, then put pumps in the lake. Pumps lose power the deeper the water drops, so upgrade them and add boosters. Walk the exposed lakebed for discoveries: they raise hype, and hype makes souvenir bottles sell for more.</p>
+    <p>Scoop water and pour it into the trough at the depot. The town pays for every litre. Buy bigger containers, hire helpers, then put pumps in the water. Pumps lose power the deeper the water drops, so upgrade them and add boosters. Walk the exposed bottom for discoveries: they raise hype, and hype makes souvenir bottles sell for more.</p>
+    <p>Drained a place to the very bottom? The truck by the cabin drives you to the next one on Grandpa's map. Your money, upgrades, crew and pumps come with you; each place has its own buyers to win over.</p>
     <div class="row"><button class="btn primary" data-close>Got it</button></div>
   </div>
 </div>
@@ -297,7 +307,7 @@ textarea.save{width:100%;height:90px;background:#0a1d21;color:var(--text);border
 <div id="shop" class="screen dim" hidden>
   <div class="book">
     <nav id="shop-nav">
-      <div class="brand">Hollowmere Supply Co.</div>
+      <div class="brand" id="shop-brand">Hollowmere Supply Co.</div>
       <div class="sub">Mail-order catalog · instant delivery</div>
       <div class="wallet"><span>Your money</span><b id="shop-money">$0</b></div>
     </nav>
@@ -317,7 +327,7 @@ textarea.save{width:100%;height:90px;background:#0a1d21;color:var(--text);border
 
 <div id="map" class="screen dim" hidden>
   <div class="card">
-    <div class="tabs"><b style="font:700 22px var(--slab)">Grandpa's chart of Hollowmere</b><span class="sp"></span><button class="x" data-close aria-label="Close map">✕</button></div>
+    <div class="tabs"><b style="font:700 22px var(--slab)" id="map-title">Grandpa's chart of Hollowmere</b><span class="sp"></span><button class="x" data-close aria-label="Close map">✕</button></div>
     <canvas id="mapcv"></canvas>
     <div class="legend"><span><i style="background:#ff7a2f"></i>You</span><span><i style="background:#86e28f"></i>Pump working</span><span><i style="background:#ffd35c"></i>Pump weak</span><span><i style="background:#ff6b5f"></i>Pump aground</span><span><i style="background:#fff"></i>Something to find</span><span><i style="background:#62cbe8"></i>Spring</span></div>
   </div>
@@ -325,13 +335,22 @@ textarea.save{width:100%;height:90px;background:#0a1d21;color:var(--text);border
 
 <div id="discovery" hidden><div class="k">DISCOVERY</div><h3></h3><p></p><div class="r"></div></div>
 <div id="cine" hidden></div>
-<div id="fade"></div>
+<div id="fade"><span id="fade-text"></span></div>
+
+<div id="travel" class="screen dim" hidden>
+  <div class="card">
+    <div class="tabs"><b style="font:700 22px var(--slab)">Where to?</b><span class="sp"></span><button class="x" data-close aria-label="Close">✕</button></div>
+    <p style="color:var(--muted);font-size:14px;margin:6px 0 0">Your pumps, crew, money and upgrades ride along. Each place keeps its own water level, discoveries and springs, so you can come back any time.</p>
+    <div id="travel-list"></div>
+  </div>
+</div>
 
 <div id="credits" class="screen" hidden>
   <div class="card">
-    <h2>The Last Drop</h2>
-    <p>You drained Hollowmere. You found her. Then you put it all back.</p>
+    <h2 id="credit-title">The Last Drop</h2>
+    <p id="credit-line">You drained Hollowmere. You found her. Then you put it all back.</p>
     <div class="stats-grid" id="credit-stats"></div>
+    <p id="credit-next" style="font-size:15px"></p>
     <p style="color:var(--muted);font-size:13.5px">Made with three.js. Everything else, Grandpa's fault.</p>
     <div class="row"><button class="btn primary" id="c-ng">New Game+ (+50% water prices)</button><button class="btn" id="c-free">Keep wandering</button></div>
   </div>

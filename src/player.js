@@ -43,7 +43,12 @@ export class Player {
     const gNew = this.groundAt(x, z), gCur = this.groundAt(this.pos.x, this.pos.z);
     // water too deep
     const dNew = level - gNew, dCur = level - gCur;
-    if (dNew > wade && dNew > dCur - 0.001) return true;
+    // too deep: you can't wade in further, but if you're already in over your head
+    // (the water rose around you) you can swim along as long as you don't go deeper
+    if (dNew > wade) {
+      if (dCur <= wade) return true;
+      if (dNew > dCur + 0.02) return true;
+    }
     // too steep (terrain only, while standing on it)
     const tNew = T.heightAt(x, z), tCur = T.heightAt(this.pos.x, this.pos.z);
     const d = Math.hypot(x - this.pos.x, z - this.pos.z);

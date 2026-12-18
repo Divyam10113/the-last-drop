@@ -295,9 +295,35 @@ export class UI {
     c.hidden = false;
   }
   fade(v) { $('fade').style.opacity = v; }
-  credits(stats) {
+  credits(stats, opts = {}, site) {
     $('credit-stats').innerHTML = stats.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+    $('credit-line').textContent = opts.line || '';
+    $('credit-title').textContent = site ? `${site.short}: done` : 'The Last Drop';
+    $('c-ng').textContent = opts.next ? `Drive to ${opts.next.name}` : 'New Game+ (+50% water prices)';
+    $('c-free').textContent = opts.next ? `Stay at ${site ? site.short : 'here'} for now` : 'Keep wandering';
+    $('credit-next').textContent = opts.next ? `${opts.next.name} pays ${opts.next.priceMult}× more per litre. Your money, upgrades, crew and pumps come with you.` : 'That\'s every place on Grandpa\'s map. Thank you for playing.';
     this.show('credits');
+  }
+
+  // ---------- travel ----------
+  openTravel() {
+    const opts = this.g.travelOptions();
+    $('travel-list').innerHTML = opts.map((o) => `
+      <div class="place ${o.here ? 'here' : ''} ${o.open ? '' : 'locked'}">
+        <div><b>${o.name}</b><span>${o.town} · water sells for ${o.price}× the Hollowmere price</span><em>${o.status}</em></div>
+        <button class="btn ${o.open && !o.here ? 'primary' : ''}" data-site="${o.id}" ${o.open && !o.here ? '' : 'disabled'}>${o.here ? 'You are here' : o.open ? 'Drive here' : 'Locked'}</button>
+      </div>`).join('');
+    $('travel-list').querySelectorAll('button[data-site]').forEach((b) => b.addEventListener('click', () => this.g.travel(b.dataset.site)));
+    this.show('travel');
+  }
+  travelCard(text) {
+    $('fade-text').textContent = text;
+    this.fade(1);
+  }
+  siteTexts(site) {
+    $('shop-brand').textContent = site.supply;
+    $('map-title').textContent = site.mapTitle;
+    document.title = site.id === 'hollow' ? 'The Last Drop' : `The Last Drop · ${site.name}`;
   }
 }
 

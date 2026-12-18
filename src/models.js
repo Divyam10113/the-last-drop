@@ -1,6 +1,7 @@
 // All the hand-built low-poly models. Local +y is up and models face -z.
 import * as THREE from 'three';
 import { Builder, MAT, G, textTexture, signMesh, rockGeo } from './build.js';
+import { relicModel2 } from './models2.js';
 
 const PI = Math.PI;
 const WOOD = 0x7b5a3a, WOOD_D = 0x5e4229, WOOD_L = 0x9b7a52, TRIM = 0xe5dcc5, STONE = 0x77756e, IRON = 0x3a3d40;
@@ -380,7 +381,7 @@ export function museumModel() {
 }
 
 // ---------- pumps ----------
-export const PUMP_SIZE = [0.5, 1.0, 1.6, 2.0, 2.8, 4.0];   // spacing radius
+export const PUMP_SIZE = [0.5, 1.0, 1.6, 2.0, 2.8, 4.0, 5.0, 6.2];   // spacing radius
 export function pumpModel(t) {
   const b = new Builder();
   let lightY = 0.6, smoke = null;
@@ -433,6 +434,39 @@ export function pumpModel(t) {
     for (const x of [-1.75, 1.75]) b.box(0.05, 0.6, 4.8, 0xffd35c, x, 1.0, 0);
     b.cyl(0.06, 1.6, 0x333333, -1.3, 2.4, 1.8, 0, 0, 0, 6);
     lightY = 3.3; smoke = new THREE.Vector3(-1.3, 3.2, 1.8);
+  } else if (t === 6) {
+    // Quarry Mole: a yellow tracked dredge on a steel pontoon
+    const Y = 0xe8b923;
+    b.box(6.4, 1.2, 9, 0x4a5054, 0, 0.1, 0);
+    b.box(6.4, 0.16, 9, 0x2e3336, 0, 0.78, 0);
+    for (const x of [-2.4, 2.4]) b.box(1.1, 1.1, 7, 0x222222, x, 1.4, 0.2);
+    b.m = 'metal';
+    b.box(3.6, 2.4, 4.4, Y, 0, 2.2, 1.0);
+    b.box(3.7, 0.2, 4.5, 0x3a3a3a, 0, 3.5, 1.0);
+    b.cyl(0.9, 4.6, 0xc9cfd2, 0, 1.6, -3.3, PI / 2, 0, 0, 14);
+    b.cone(1.0, 1.4, 0x8a8f92, 0, 1.6, -6.2, -PI / 2, 0, 0, 12);
+    b.cyl(0.45, 2.6, 0x6c7377, 1.7, 3.2, 1.8, 0, 0, PI / 2, 10);
+    b.m = 'glow'; b.box(2.4, 0.8, 0.08, 0x223344, 0, 2.8, -1.25); b.m = 'flat';
+    b.cyl(0.1, 2.2, 0x333333, -1.4, 4.4, 2.6, 0, 0, 0, 8);
+    for (const x of [-3.15, 3.15]) b.box(0.08, 0.8, 8.8, 0x1d1d1d, x, 1.3, 0);
+    for (let k = 0; k < 6; k++) b.box(0.6, 0.3, 0.1, k % 2 ? Y : 0x1d1d1d, -1.5 + k * 0.6, 0.6, -4.52);
+    lightY = 4.4; smoke = new THREE.Vector3(-1.4, 5.6, 2.6);
+  } else if (t === 7) {
+    // Glacier Breaker: a red icebreaker hull with a house-sized pump inside
+    const R = 0xd23b2f, W = 0xf2f2ee;
+    b.box(7.6, 1.8, 11.5, R, 0, 0.3, 0.6);
+    b.prism(3.6, 7.6, 1.8, R, 0, -0.6, -6.9, 0);
+    b.box(7.6, 0.2, 13, 0x2a2e31, 0, 1.25, 0);
+    b.box(5.2, 3.2, 4.8, W, 0, 2.9, 2.4);
+    b.box(4.2, 1.6, 3.2, W, 0, 5.2, 2.6);
+    b.m = 'glow'; b.box(3.8, 0.7, 0.1, 0x223344, 0, 5.4, 0.98); b.m = 'flat';
+    b.m = 'metal';
+    for (const x of [-1.9, 1.9]) { b.cyl(1.1, 5, 0xc9cfd2, x, 2.2, -3.1, PI / 2, 0, 0, 14); b.cone(1.1, 1.2, 0xa8afb3, x, 2.2, -6.2, -PI / 2, 0, 0, 14); }
+    b.cyl(0.55, 2.4, 0x2a2a2a, 0, 7.0, 3.4, 0, 0, 0, 12);
+    b.cyl(0.6, 0.5, R, 0, 8.1, 3.4, 0, 0, 0, 12);
+    b.m = 'flat';
+    for (const x of [-3.85, 3.85]) b.box(0.08, 0.9, 11, 0xffd35c, x, 1.5, 0.6);
+    lightY = 6.4; smoke = new THREE.Vector3(0, 8.6, 3.4);
   } else {
     b.box(5, 1.1, 7.5, 0x2a66c9, 0, 0.1, 0);
     b.box(5, 0.14, 7.5, 0x343a3e, 0, 0.72, 0);
@@ -692,6 +726,10 @@ export function relicModel(kind) {
       g0.userData.prints = true;
       return g0;
     }
+    default: {
+      const m = relicModel2(kind);
+      if (m) return m;
+    }
   }
   const g = b.build();
   g.userData.r = r;
@@ -763,15 +801,16 @@ export function capModel() {
 }
 
 // ---------- the creature ----------
-export function creatureModel() {
+export function creatureModel(pal = {}) {
   const root = new THREE.Group();
-  const GREEN = 0x5c8b4e, DARK = 0x4a7741, BELLY = 0xd3c88e;
+  const GREEN = pal.body ?? 0x5c8b4e, DARK = pal.dark ?? 0x4a7741, BELLY = pal.belly ?? 0xd3c88e;
+  const MOSS1 = pal.moss1 ?? 0x6d9a45, MOSS2 = pal.moss2 ?? 0x3f6a34, NECK2 = pal.neck2 ?? 0x5a874c, SNOUT = pal.snout ?? 0x6a9a58;
   const b = new Builder();
   b.ball(2.4, 1.5, 3.2, GREEN, 0, 1.3, 0.4, 0, 0, 0, 2);
   b.ball(2.0, 1.0, 2.7, BELLY, 0, 0.95, 0.1, 0, 0, 0, 1);
   for (let k = 0; k < 9; k++) {
     const a = (k / 9) * PI * 2;
-    b.ball(0.7 + (k % 3) * 0.2, 0.25, 0.8, k % 2 ? 0x6d9a45 : 0x3f6a34, Math.cos(a) * 1.2, 2.45 + Math.sin(k) * 0.1, 0.4 + Math.sin(a) * 1.8, 0.2 * Math.cos(a), a, 0, 0);
+    b.ball(0.7 + (k % 3) * 0.2, 0.25, 0.8, k % 2 ? MOSS1 : MOSS2, Math.cos(a) * 1.2, 2.45 + Math.sin(k) * 0.1, 0.4 + Math.sin(a) * 1.8, 0.2 * Math.cos(a), a, 0, 0);
   }
   for (let k = 0; k < 6; k++) b.cone(0.22, 0.6, DARK, 0, 2.75 - Math.abs(k - 2.5) * 0.12, -1.4 + k * 0.85, -0.2, 0, 0, 5);
   for (const [x, z, a] of [[-2.2, -1.4, 0.5], [2.2, -1.4, -0.5], [-2.0, 2.0, -0.4], [2.0, 2.0, 0.4]]) b.ball(1.2, 0.2, 0.65, DARK, x, 0.4, z, 0, a, x > 0 ? -0.2 : 0.2);
@@ -783,7 +822,7 @@ export function creatureModel() {
   for (let k = 0; k < 9; k++) {
     const r = 0.8 - k * 0.04;
     const m = new THREE.Mesh(G.sph(1), MAT.flat);
-    const nb = new Builder(); nb.ball(r, r, r, k % 2 ? GREEN : 0x5a874c, 0, 0, 0, 0, 0, 0, 1);
+    const nb = new Builder(); nb.ball(r, r, r, k % 2 ? GREEN : NECK2, 0, 0, 0, 0, 0, 0, 1);
     m.geometry = nb.single();
     m.castShadow = true;
     root.add(m);
@@ -792,7 +831,7 @@ export function creatureModel() {
   const head = new THREE.Group();
   const hb = new Builder();
   hb.ball(0.8, 0.65, 1.0, GREEN, 0, 0, 0, 0, 0, 0, 2);
-  hb.ball(0.6, 0.45, 0.65, 0x6a9a58, 0, -0.12, -0.75, 0, 0, 0, 1);
+  hb.ball(0.6, 0.45, 0.65, SNOUT, 0, -0.12, -0.75, 0, 0, 0, 1);
   hb.ball(0.07, 0.05, 0.05, 0x1a1a1a, -0.18, -0.02, -1.35, 0, 0, 0, 0); hb.ball(0.07, 0.05, 0.05, 0x1a1a1a, 0.18, -0.02, -1.35, 0, 0, 0, 0);
   hb.cone(0.12, 0.35, DARK, -0.3, 0.62, 0.15, -0.3, 0, -0.3, 5); hb.cone(0.12, 0.35, DARK, 0.3, 0.62, 0.15, -0.3, 0, 0.3, 5);
   hb.torus(0.32, 0.03, 0x2a3a24, 0, -0.32, -0.95, 0.4, 0, PI, 3, 10, PI);
@@ -919,7 +958,7 @@ export function heldModel(kind) {
 export function heldPump(t) {
   const g = new THREE.Group();
   const m = pumpModel(t);
-  const s = [0.32, 0.18, 0.11, 0.085, 0.06, 0.042][t];
+  const s = [0.32, 0.18, 0.11, 0.085, 0.06, 0.042, 0.033, 0.027][t];
   m.scale.setScalar(s);
   m.position.set(0, -0.12, -0.08);
   m.rotation.y = 0.5;

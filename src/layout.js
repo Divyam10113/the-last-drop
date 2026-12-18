@@ -1,10 +1,10 @@
 // Where things are. Computed from the terrain so it stays consistent if the terrain changes.
-import { RELICS, SPRINGS } from './data.js';
-import { CRATER, ISLAND, N, CELL, HALF, L0, mulberry32 } from './terrain.js';
+import { N, CELL, HALF, L0, mulberry32 } from './terrain.js';
 
 const rad = (d) => (d * Math.PI) / 180;
 
-export function makeLayout(T) {
+export function makeLayout(T, site) {
+  const CRATER = T.pit, ISLAND = T.island;
   // where the shoreline is, straight south of the lake centre
   let shoreZ = 60;
   for (let z = 60; z < 140; z += 0.25) if (T.heightAt(0, z) >= L0 + 0.04) { shoreZ = z; break; }
@@ -53,19 +53,21 @@ export function makeLayout(T) {
     return march(CRATER.x + Math.cos(rad(a)) * r0, CRATER.z + Math.sin(rad(a)) * r0, CRATER.x, CRATER.z, d);
   }
 
-  L.relics = RELICS.map((r) => ({ ...place(r), id: r.id }));
-  L.springs = SPRINGS.map((s) => ({ ...place(s), id: s.id }));
+  L.relics = site.relics.map((r) => ({ ...place(r), id: r.id }));
+  L.springs = site.springs.map((s) => ({ ...place(s), id: s.id }));
   L.creature = { x: T.bottomPos.x, z: T.bottomPos.z, y: T.bottom };
 
   // junk scattered on the lakebed: more of it near the shore
-  const rnd = mulberry32(4242);
-  const kinds = ['tire', 'boot', 'can', 'bike', 'cart', 'chair', 'cone', 'tv', 'duck', 'anchor', 'tire', 'boot', 'can'];
+  const J = site.junk || {};
+  const rnd = mulberry32(J.seed || 4242);
+  const kinds = J.kinds || ['tire', 'boot', 'can', 'bike', 'cart', 'chair', 'cone', 'tv', 'duck', 'anchor', 'tire', 'boot', 'can'];
+  const maxD = J.max ?? 33, pitAt = J.pitAt ?? 13.5;
   L.junk = [];
-  for (let k = 0; k < 64; k++) {
-    const depth = 0.25 + Math.pow(rnd(), 1.6) * 33;
+  for (let k = 0; k < (J.count || 64); k++) {
+    const depth = 0.25 + Math.pow(rnd(), 1.6) * maxD;
     const a = rnd() * 360;
     let p;
-    if (depth > 13.5) {
+    if (depth > pitAt) {
       const ca = rnd() * 360;
       p = march(CRATER.x + Math.cos(rad(ca)) * (CRATER.r + 6), CRATER.z + Math.sin(rad(ca)) * (CRATER.r + 6), CRATER.x, CRATER.z, depth);
     } else {

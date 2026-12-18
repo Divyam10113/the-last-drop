@@ -1,5 +1,11 @@
 // Formulas shared by the game and the balancing script.
-import { ECON, PUMPS, HELPERS, UPGRADES, SPRINGS, CONTAINERS } from './data.js';
+import { ECON, PUMPS, HELPERS, UPGRADES, CONTAINERS } from './data.js';
+import { SITES, SITE } from './sites.js';
+
+// The site you are at right now (prices and springs depend on it).
+let HERE = SITES[0];
+export function setEconSite(site) { HERE = site; }
+export const hereSite = () => HERE;
 
 export const UP = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 export const DEPOT_Y = 2.0;           // height the pumps have to push water up to
@@ -12,6 +18,7 @@ export function effects(s) {
     hose: 1, lift: 0, crawler: 0, autodeploy: 0, price: 1, bottler: 0, deck: 0 };
   for (const u of UPGRADES) {
     if (!s.up[u.id]) continue;
+    if (u.at && u.at !== HERE.id) continue;      // local contracts and businesses only work where they are
     for (const k in u.effect) {
       const v = u.effect[k];
       if (k === 'speed' || k === 'hose' || k === 'price' || k === 'helperSpeed') e[k] *= v;
@@ -20,7 +27,15 @@ export function effects(s) {
       else e[k] = Math.max(e[k], v);
     }
   }
-  e.price *= 1 + 0.5 * (s.ngPlus || 0);
+  e.price *= (1 + 0.5 * (s.ngPlus || 0)) * HERE.priceMult;
+  // tourists keep visiting the places you have finished, wherever you are now
+  e.passive = 0;
+  for (const site of SITES) {
+    if (site.id === HERE.id || !siteEnded(s, site.id)) continue;
+    let deck = 0;
+    for (const u of UPGRADES) if (u.at === site.id && s.up[u.id] && u.effect.deck) deck = Math.max(deck, u.effect.deck);
+    e.passive += deck;
+  }
   return e;
 }
 
@@ -41,12 +56,13 @@ export function incomeFor(drain, s, e) {
   const p = price(e);
   const bottled = Math.min(drain, e.bottler);
   const hype = 1 + (s.hype || 0);
+  const tourists = (e.deck + (e.passive || 0)) * hype;
   return {
     bottled,
     water: (drain - bottled) * p,
     bottles: bottled * p * ECON.bottleMult * hype,
-    tourists: e.deck * hype,
-    total: (drain - bottled) * p + bottled * p * ECON.bottleMult * hype + e.deck * hype,
+    tourists,
+    total: (drain - bottled) * p + bottled * p * ECON.bottleMult * hype + tourists,
   };
 }
 
@@ -58,7 +74,7 @@ export function helperTrip(dist, e) {
 
 export function springInflow(s) {
   let f = 0;
-  SPRINGS.forEach((sp, i) => { if (s.springs[i] === 1) f += sp.inflow; });
+  HERE.springs.forEach((sp, i) => { if (s.springs[i] === 1) f += sp.inflow; });
   return f;
 }
 
@@ -69,8 +85,19 @@ export function unlocked(u, s) {
   if (r.up && !s.up[r.up]) return false;
   if (r.helpers && s.helpers < r.helpers) return false;
   if (r.pumps && s.pumpsBought.reduce((a, b) => a + b, 0) < r.pumps) return false;
-  if (r.relics && s.relics.length < r.relics) return false;
+  if (r.relics && relicCount(s) < r.relics) return false;
+  if (r.site && !siteUnlocked(s, r.site)) return false;
   return true;
+}
+
+export const siteEnded = (s, id) => (id === s.site ? !!s.ended : !!(s.sites && s.sites[id] && s.sites[id].ended));
+export const siteUnlocked = (s, id) => id === 'hollow' || (s.unlocked || []).includes(id);
+export const pumpUnlocked = (s, t) => (t === 0 || s.pumpsBought[t - 1] >= 2) && (!PUMPS[t].site || siteUnlocked(s, PUMPS[t].site));
+// discoveries across every site you have been to
+export function relicCount(s) {
+  let n = s.relics.length;
+  for (const id in s.sites || {}) if (id !== s.site) n += (s.sites[id].relics || []).length;
+  return n;
 }
 
 export function reqText(u) {
@@ -80,6 +107,7 @@ export function reqText(u) {
   if (r.helpers) return r.helpers === 1 ? 'Hire a helper first' : `Hire ${r.helpers} helpers first`;
   if (r.pumps) return r.pumps === 1 ? 'Buy a pump first' : `Own ${r.pumps} pumps first`;
   if (r.relics) return `Find ${r.relics} discoveries first`;
+  if (r.site) return `Opens up at ${SITE[r.site].name}`;
   return '';
 }
 
