@@ -115,7 +115,7 @@ const quarry = {
   coop: 'Ashby Water Board', supply: 'Ashby Hardware & Feed', springWho: "Ida's survey notes",
   welcome: ['CINDER QUARRY', 'flooded 1931 · keep out · seriously'],
   mapTitle: "Ida Ash's survey of Cinder Quarry",
-  volume: 55_000_000, priceMult: 4, junkMult: 25, mapSpan: 240, gaugeStep: 6, gauges: 8,
+  volume: 40_000_000, priceMult: 4, junkMult: 25, mapSpan: 240, gaugeStep: 6, gauges: 8,
   terrain: { kind: 'quarry', seed: 23 },
   junk: { seed: 777, count: 56, max: 46, pitAt: 40.5, kinds: ['tire', 'can', 'cart', 'cone', 'boot', 'chair', 'anchor', 'bike', 'can', 'tire'] },
   theme: 'autumn',
