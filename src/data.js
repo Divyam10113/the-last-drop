@@ -33,7 +33,7 @@ export const PUMPS = [
     desc: 'A tiny 12-volt boat pump on a foam float. Cute. Tireless. Weak.' },
   { id: 'p2', name: 'Trash pump', flow: 5, lift: 10, cost: 220, color: 0xd9452b,
     desc: 'A petrol pump on a little raft. Eats leaves, sand and the occasional sock.' },
-  { id: 'p3', name: 'Diesel workhorse', flow: 22, lift: 16, cost: 2_400, color: 0x3d8b4f,
+  { id: 'p3', name: 'Diesel workhorse', flow: 22, lift: 16, cost: 1_600, color: 0x3d8b4f,
     desc: 'Loud, smoky and absolutely reliable. Pontoons included.' },
   { id: 'p4', name: 'Fire engine pump', flow: 90, lift: 22, cost: 35_000, color: 0xc8202a,
     desc: 'Bought at the county auction. Still has the siren. Please do not use the siren.' },
@@ -44,14 +44,17 @@ export const PUMPS = [
 ];
 
 export const HELPERS = {
-  baseCost: 8, growth: 1.38, max: 12,
+  baseCost: 8, growth: 1.38, max: 12,   // max rises with the bunkhouse
   // per helper level: bucket size (L), walking speed (m/s)
   levels: [
     { cap: 6, speed: 2.4 },
     { cap: 16, speed: 2.5 },
     { cap: 40, speed: 3.2 },
+    { cap: 100, speed: 3.3 },
+    { cap: 260, speed: 3.8 },
   ],
-  names: ['Pip', 'Marta', 'Old Sal', 'Teddy', 'June', 'Bram', 'Rosa', 'Kit', 'Ike', 'Dot'],
+  names: ['Pip', 'Marta', 'Old Sal', 'Teddy', 'June', 'Bram', 'Rosa', 'Kit', 'Ike', 'Dot',
+    'Nell', 'Gus', 'Wren', 'Abe', 'Lottie', 'Hank', 'Mabel', 'Otis', 'Fern', 'Clem'],
 };
 
 // One-time upgrades. effect keys are read by economy.js.
@@ -68,10 +71,20 @@ export const UPGRADES = [
   // crew
   { id: 'crew1', cat: 'crew', name: 'Proper buckets for the crew', cost: 150, effect: { helperLvl: 1 }, req: { helpers: 1 },
     desc: 'Helpers carry 16 L instead of 6 L.' },
-  { id: 'crew2', cat: 'crew', name: 'Wheelbarrows for the crew', cost: 2_400, effect: { helperLvl: 2 }, req: { up: 'crew1' },
+  { id: 'boots', cat: 'crew', name: 'Work boots for the crew', cost: 500, effect: { helperSpeed: 1.3 }, req: { helpers: 3 },
+    desc: 'Helpers walk 30% faster. No more slipping on the wet sand.' },
+  { id: 'crew2', cat: 'crew', name: 'Wheelbarrows for the crew', cost: 1_100, effect: { helperLvl: 2 }, req: { up: 'crew1' },
     desc: 'Helpers carry 40 L and move faster.' },
+  { id: 'bunk', cat: 'crew', name: 'Bunkhouse', cost: 3_500, effect: { helperMax: 20 }, req: { helpers: 12 },
+    desc: 'Room for 8 more helpers. Hire up to 20.' },
+  { id: 'crew3', cat: 'crew', name: 'Hand carts for the crew', cost: 9_000, effect: { helperLvl: 3 }, req: { up: 'crew2' },
+    desc: 'Helpers haul 100 L a trip in two-wheeled water carts.' },
+  { id: 'relay', cat: 'crew', name: 'Bucket-chain relay', cost: 26_000, effect: { relay: 0.5 }, req: { up: 'boots' },
+    desc: 'The crew passes water hand to hand. Every trip is half as long, however far the shore has moved.' },
+  { id: 'crew4', cat: 'crew', name: 'Mule carts for the crew', cost: 75_000, effect: { helperLvl: 4 }, req: { up: 'crew3' },
+    desc: 'Each helper leads a mule with a 260 L water cart. The mules have opinions.' },
   // pumping
-  { id: 'hose1', cat: 'pumping', name: 'Wide-bore hoses', cost: 900, effect: { hose: 1.25 }, req: { pumps: 1 },
+  { id: 'hose1', cat: 'pumping', name: 'Wide-bore hoses', cost: 700, effect: { hose: 1.25 }, req: { pumps: 1 },
     desc: 'All pumps move 25% more water.' },
   { id: 'boost1', cat: 'pumping', name: 'Booster station Mk I', cost: 2_200, effect: { lift: 4 }, req: { pumps: 1 },
     desc: '+4 m of lift for every pump. Pumps lose power the deeper the water gets: boosters fight back.' },
@@ -90,7 +103,9 @@ export const UPGRADES = [
   // business
   { id: 'market1', cat: 'business', name: 'Dryburg farms contract', cost: 60, effect: { price: 1.5 },
     desc: 'The farmers outside Dryburg will pay 50% more per litre.' },
-  { id: 'market2', cat: 'business', name: 'Pipeline to Dryburg', cost: 2_600, effect: { price: 2 }, req: { up: 'market1' },
+  { id: 'stand', cat: 'business', name: 'Roadside water stand', cost: 450, effect: { price: 1.3 }, req: { up: 'market1' },
+    desc: 'Sell cups of lake water to passing drivers. 30% more per litre.' },
+  { id: 'market2', cat: 'business', name: 'Pipeline to Dryburg', cost: 2_600, effect: { price: 2 }, req: { up: 'stand' },
     desc: 'A proper pipe to the town reservoir. Price per litre doubles.' },
   { id: 'bottle1', cat: 'business', name: 'Souvenir bottling table', cost: 1_500, effect: { bottler: 10 }, req: { relics: 2 },
     desc: 'Bottles 10 L/s as "Genuine Hollowmere Monster Water". Sells for 3× the price, boosted by hype.' },

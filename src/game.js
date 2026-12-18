@@ -22,7 +22,7 @@ const MIN_PLACE = [0.3, 0.4, 0.5, 0.6, 0.8, 1.0];
 const DRAFT = [0.04, 0.12, 0.2, 0.3, 0.38, 0.5];
 const JUNK_NAME = { tire: 'an old tyre', boot: 'a boot', can: 'a soda can', bike: 'a bicycle', cart: 'a shopping cart', chair: 'a patio chair', cone: 'a traffic cone', tv: 'a television', duck: 'a rubber duck', anchor: 'an anchor' };
 const JUNK_PAY = [[0, 2], [0.5, 10], [1, 40], [2, 180], [3, 450], [5, 1500], [8, 3000], [12, 5000], [20, 8000], [35, 12000]];
-const UP_ICON = { shoes: 'shoe', phone: 'phone', waders: 'waders', headlamp: 'lamp', crew1: 'crew', crew2: 'crew', hose1: 'hose', hose2: 'hose', hose3: 'hose', boost1: 'boost', boost2: 'boost', boost3: 'boost', crawler: 'crawler', autodeploy: 'drop', market1: 'market', market2: 'market', market3: 'market', market4: 'market', bottle1: 'bottle', bottle2: 'bottle', bottle3: 'bottle', deck: 'deck', gift: 'gift', museum: 'museum' };
+const UP_ICON = { shoes: 'shoe', phone: 'phone', waders: 'waders', headlamp: 'lamp', crew1: 'crew', crew2: 'crew', crew3: 'crew', crew4: 'crew', boots: 'shoe', bunk: 'crew', relay: 'crew', stand: 'market', hose1: 'hose', hose2: 'hose', hose3: 'hose', boost1: 'boost', boost2: 'boost', boost3: 'boost', crawler: 'crawler', autodeploy: 'drop', market1: 'market', market2: 'market', market3: 'market', market4: 'market', bottle1: 'bottle', bottle2: 'bottle', bottle3: 'bottle', deck: 'deck', gift: 'gift', museum: 'museum' };
 const HELD_POS = { mug: [0.25, -0.25, -0.5], pan: [0.3, -0.28, -0.55], bucket: [0.3, -0.2, -0.55], yoke: [0, -0.1, -0.62], barrel: [0, 0.06, -0.48], tank: [0.24, -0.12, -0.5], pump: [0.24, -0.2, -0.55], cap: [0.26, -0.18, -0.55] };
 
 export function newState(ngPlus = 0) {
@@ -602,7 +602,7 @@ export class Game {
     const bx0 = nw.x, bz0 = nw.z;
     const dd = Math.hypot(bx0 - ax, bz0 - az) || 1;
     const ux = (bx0 - ax) / dd, uz = (bz0 - az) / dd;
-    const walkT = dist / lv.speed, pauseT = (ht.time - 2 * walkT) / 2;
+    const walkT = ht.walk, pauseT = (ht.time - 2 * walkT) / 2;
     for (const h of this.helperObjs) {
       const off = (h.i - (this.helperObjs.length - 1) / 2) * 1.3;
       const ox = -uz * off, oz = ux * off;
@@ -1002,9 +1002,9 @@ export class Game {
           req: state === 'locked' ? `Get the ${CONTAINERS[i - 1].name.toLowerCase()} first` : '' });
       });
     } else if (tab === 'crew') {
-      const n = s.helpers, full = n >= HELPERS.max;
+      const n = s.helpers, full = n >= e.helperMax;
       const nw = this.L.nearestWater(this.level), ht = helperTrip(Math.max(0, nw.d - REACH) + 1.5, e);
-      out.push({ key: 'h', icon: icon('person', 0x3d7fb0), name: full ? 'Your crew is complete' : `Hire ${HELPERS.names[n % HELPERS.names.length]}`, sub: `${n} / ${HELPERS.max} hired`,
+      out.push({ key: 'h', icon: icon('person', 0x3d7fb0), name: full ? 'Your crew is complete' : `Hire ${HELPERS.names[n % HELPERS.names.length]}`, sub: `${n} / ${e.helperMax} hired`,
         desc: 'A Dryburg local who carries water from the lake to the trough, all day, every day. Pay is a sandwich and your gratitude.',
         stats: `Each carries ${HELPERS.levels[e.helperLvl].cap} L a trip · about ${fmtRate(ht.cap / ht.time)} L/s right now (trips get longer as the shore moves)`,
         cost: full ? 0 : helperCost(n), state: full ? 'owned' : 'buy', ownedText: 'Full crew' });
@@ -1046,7 +1046,7 @@ export class Game {
       cost = CONTAINERS[i].cost;
       done = () => { s.container = i; s.slot = 'c'; this.ui.toast(`Got the ${CONTAINERS[i].name.toLowerCase()}!`, 'good'); };
     } else if (kind === 'h') {
-      if (s.helpers >= HELPERS.max) return false;
+      if (s.helpers >= this.e.helperMax) return false;
       cost = helperCost(s.helpers);
       done = () => { const nm = HELPERS.names[s.helpers % HELPERS.names.length]; s.helpers++; this.syncHelpers(); this.ui.toast(`${nm} joined the crew!`, 'good'); };
     } else if (kind === 'p') {

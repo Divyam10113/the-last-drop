@@ -8,13 +8,14 @@ export const TRIP_PAUSE = 1.3;        // seconds spent scooping + pouring per tr
 export const HELPER_PAUSE = 2.6;      // the same for helpers
 
 export function effects(s) {
-  const e = { speed: 1, phone: 0, wade: 1.2, lamp: 0, helperLvl: 0, hose: 1, lift: 0,
-    crawler: 0, autodeploy: 0, price: 1, bottler: 0, deck: 0 };
+  const e = { speed: 1, phone: 0, wade: 1.2, lamp: 0, helperLvl: 0, helperSpeed: 1, helperMax: HELPERS.max, relay: 1,
+    hose: 1, lift: 0, crawler: 0, autodeploy: 0, price: 1, bottler: 0, deck: 0 };
   for (const u of UPGRADES) {
     if (!s.up[u.id]) continue;
     for (const k in u.effect) {
       const v = u.effect[k];
-      if (k === 'speed' || k === 'hose' || k === 'price') e[k] *= v;
+      if (k === 'speed' || k === 'hose' || k === 'price' || k === 'helperSpeed') e[k] *= v;
+      else if (k === 'relay') e[k] = Math.min(e[k], v);
       else if (k === 'lift') e[k] += v;
       else e[k] = Math.max(e[k], v);
     }
@@ -51,7 +52,8 @@ export function incomeFor(drain, s, e) {
 
 export function helperTrip(dist, e) {
   const lv = HELPERS.levels[e.helperLvl];
-  return { cap: lv.cap, time: (2 * dist) / lv.speed + HELPER_PAUSE };
+  const walk = (dist * e.relay) / (lv.speed * e.helperSpeed);
+  return { cap: lv.cap, walk, time: 2 * walk + HELPER_PAUSE };
 }
 
 export function springInflow(s) {
@@ -75,7 +77,7 @@ export function reqText(u) {
   const r = u.req;
   if (!r) return '';
   if (r.up) return 'Needs ' + UP[r.up].name;
-  if (r.helpers) return 'Hire a helper first';
+  if (r.helpers) return r.helpers === 1 ? 'Hire a helper first' : `Hire ${r.helpers} helpers first`;
   if (r.pumps) return r.pumps === 1 ? 'Buy a pump first' : `Own ${r.pumps} pumps first`;
   if (r.relics) return `Find ${r.relics} discoveries first`;
   return '';
